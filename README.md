@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="pyproject.toml"><img src="docs/media/badges/python.svg" alt="Python 3.11–3.12" height="24"></a>
-  <a href="src/hand_tracking/landmarks.py"><img src="docs/media/badges/mediapipe.svg" alt="MediaPipe" height="24"></a>
-  <a href="src/hand_tracking/camera.py"><img src="docs/media/badges/opencv.svg" alt="OpenCV" height="24"></a>
-  <a href="src/hand_tracking/model.py"><img src="docs/media/badges/pytorch.svg" alt="PyTorch" height="24"></a>
-  <a href="notebooks/03_ipn_hands.ipynb"><img src="docs/media/badges/jupyter.svg" alt="Notebook IPN HandS" height="24"></a>
+  <a href="pyproject.toml"><img src="docs/media/badges/python.svg" alt="Python 3.11–3.12" width="108"></a>
+  <a href="src/hand_tracking/landmarks.py"><img src="docs/media/badges/mediapipe.svg" alt="MediaPipe" width="108"></a>
+  <a href="src/hand_tracking/camera.py"><img src="docs/media/badges/opencv.svg" alt="OpenCV" width="108"></a>
+  <a href="src/hand_tracking/model.py"><img src="docs/media/badges/pytorch.svg" alt="PyTorch" width="108"></a>
+  <a href="notebooks/03_ipn_hands.ipynb"><img src="docs/media/badges/jupyter.svg" alt="Notebook IPN HandS" width="108"></a>
 </p>
 
 <p align="center">
