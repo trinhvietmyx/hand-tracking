@@ -30,10 +30,10 @@
 ## Demo chuyển động IPN HandS
 
 <p align="center">
-  <a href="docs/media/ipn_hands/landmark-demo.gif"><img src="docs/media/ipn_hands/landmark-demo-still.png" width="720" alt="Đoạn TRT (Throw right) từ IPN HandS với 21 điểm mốc MediaPipe Hands và đường đi cổ tay. Mở ảnh để xem bốn cử chỉ."></a>
+  <img src="docs/media/ipn_hands/landmark-demo.gif" width="720" alt="GIF phát lại bốn cử chỉ IPN HandS với 21 điểm mốc MediaPipe Hands và đường đi cổ tay.">
 </p>
 
-GIF phát lại bốn đoạn **TLT, TRT, TUP và TDN** từ dữ liệu IPN HandS công bố cùng bài báo. Hình hiển thị 21 điểm mốc MediaPipe Hands, đường đi cổ tay và nhãn gốc của từng đoạn. Ứng viên IPN trong menu được huấn luyện trên cùng nguồn landmark. [Xem GIF](docs/media/ipn_hands/landmark-demo.gif) · [Nguồn và cách tạo hình](docs/media/README.md#demo-ipn-hands)
+GIF phát lại bốn đoạn **TLT, TRT, TUP và TDN** từ dữ liệu IPN HandS công bố cùng bài báo. Hình hiển thị 21 điểm mốc MediaPipe Hands, đường đi cổ tay và nhãn gốc của từng đoạn. Ứng viên IPN trong menu được huấn luyện trên cùng nguồn landmark. [Xem ảnh tĩnh](docs/media/ipn_hands/landmark-demo-still.png) · [Nguồn và cách tạo hình](docs/media/README.md#demo-ipn-hands)
 
 <a name="bat-dau"></a>
 
