@@ -27,13 +27,13 @@
 
 <a name="demo"></a>
 
-## Demo chuyển động
+## Demo chuyển động IPN HandS
 
 <p align="center">
-  <a href="docs/media/landmark-demo.gif"><img src="docs/media/landmark-demo-still.png" width="720" alt="Mẫu vuốt trái với 21 điểm mốc và dự đoán của mô hình. Mở ảnh để xem bản phát lại."></a>
+  <a href="docs/media/ipn_hands/landmark-demo.gif"><img src="docs/media/ipn_hands/landmark-demo-still.png" width="720" alt="Đoạn TRT (Throw right) từ IPN HandS với 21 điểm mốc MediaPipe Hands và đường đi cổ tay. Mở ảnh để xem bốn cử chỉ."></a>
 </p>
 
-Ảnh trên mở GIF phát lại 21 điểm mốc của năm clip legacy. GIF hiển thị nhãn thật và dự đoán tính từ toàn bộ từng clip, gồm cả một lần vuốt lên bị nhận nhầm thành vuốt xuống. [Xem GIF](docs/media/landmark-demo.gif) · [Cách tạo hình](docs/media/README.md)
+GIF phát lại bốn đoạn **TLT, TRT, TUP và TDN** từ dữ liệu IPN HandS công bố cùng bài báo. Hình hiển thị 21 điểm mốc MediaPipe Hands, đường đi cổ tay và nhãn gốc của từng đoạn. Ứng viên IPN trong menu được huấn luyện trên cùng nguồn landmark. [Xem GIF](docs/media/ipn_hands/landmark-demo.gif) · [Nguồn và cách tạo hình](docs/media/README.md#demo-ipn-hands)
 
 <a name="bat-dau"></a>
 
@@ -69,19 +69,10 @@ $modelUrl = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/han
 New-Item -ItemType Directory -Path $modelDir -Force | Out-Null
 Invoke-WebRequest -Uri $modelUrl -OutFile (Join-Path $modelDir 'hand_landmarker.task')
 
-.\run.bat preview
+.\run.bat --config configs/ipn_hands_candidate.json preview
 ```
 
-Đưa một bàn tay vào khung hình. `preview` chỉ cần mô hình MediaPipe vừa tải. Nhấn <kbd>Q</kbd>, <kbd>Esc</kbd> hoặc đóng cửa sổ để thoát. [Nguồn và SHA-256 của mô hình](docs/project/HAND_LANDMARKER.md)
-
-<details>
-<summary>Xem giao diện preview</summary>
-
-![Khung preview với các điểm mốc bàn tay, bộ đệm đặc trưng và phím thoát](docs/media/app-preview.png)
-
-*Giao diện được dựng bằng điểm mốc đã lưu trên nền trống. FPS trong hình thuộc bản dựng tĩnh.*
-
-</details>
+Đưa một bàn tay vào khung hình để xem các điểm mốc và bộ đệm 20 khung hình theo cấu hình IPN. `preview` chỉ cần mô hình MediaPipe vừa tải. Nhấn <kbd>Q</kbd>, <kbd>Esc</kbd> hoặc đóng cửa sổ để thoát. [Nguồn và SHA-256 của mô hình](docs/project/HAND_LANDMARKER.md)
 
 <a name="su-dung"></a>
 
@@ -89,8 +80,8 @@ Invoke-WebRequest -Uri $modelUrl -OutFile (Join-Path $modelDir 'hand_landmarker.
 
 Chạy `run.bat` để mở menu. Chế độ nhận diện cần checkpoint LSTM đúng với cấu hình. Dữ liệu, checkpoint và log của từng phiên được lưu cục bộ. [Vị trí checkpoint](docs/research/CHECKPOINTS.md)
 
-- **Menu 7 · Demo legacy.** Dùng checkpoint `models/checkpoints/legacy/gesture_lstm.pt` huấn luyện trên dữ liệu tự thu. Lệnh trực tiếp là `.\run.bat run`. [Hướng dẫn thu dữ liệu legacy](docs/data/COLLECTION.md)
 - **Menu 1 · Ứng viên IPN HandS.** Dùng checkpoint E4 seed 42 từ quy trình huấn luyện bên dưới. Chọn **menu 2** để ghi log thử webcam. [Quy trình nghiệm thu](docs/evaluation/REALTIME_EVALUATION.md)
+- **Menu 7 · Demo legacy.** Dùng checkpoint `models/checkpoints/legacy/gesture_lstm.pt` huấn luyện trên dữ liệu tự thu. Lệnh trực tiếp là `.\run.bat run`. [Hướng dẫn thu dữ liệu legacy](docs/data/COLLECTION.md)
 
 ```powershell
 $ipnConfig = "configs/ipn_hands_candidate.json"

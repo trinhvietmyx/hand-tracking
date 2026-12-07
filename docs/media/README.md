@@ -1,6 +1,17 @@
-# Hình ảnh dùng trong README
+# Hình ảnh và demo
 
-Các asset ở đây được tạo riêng cho README và dùng đường dẫn tương đối trong repository. Chúng không phụ thuộc vào thư mục `reference/`, `reports/`, dịch vụ lưu ảnh hoặc badge từ bên ngoài.
+Các tệp minh họa được lưu trong repository để dùng đường dẫn tương đối. Phần bên dưới ghi nguồn dữ liệu và cách tạo từng hình.
+
+## Demo IPN HandS
+
+[GIF](ipn_hands/landmark-demo.gif) và [ảnh tĩnh](ipn_hands/landmark-demo-still.png) lấy điểm mốc từ `IPN_HandS_landmarks_MPHands.zip` và nhãn gốc từ `IPN_HandS_annotations.zip`. Hai tệp minh họa dùng bốn đoạn trong video test công bố `1CM42_30_R_#146`. [Bộ dữ liệu IPN HandS](https://github.com/GibranBenitez/IPN-hand/blob/master/README_HandS.md) · [Benitez-Garcia và cộng sự, 2025](https://doi.org/10.3390/app15116321) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+- **TLT · Throw left.** Frame 824–861.
+- **TRT · Throw right.** Frame 3730–3754. Ảnh tĩnh dùng frame 3753.
+- **TUP · Throw up.** Frame 3571–3594.
+- **TDN · Throw down.** Frame 1191–1222.
+
+Mỗi khung vẽ 21 điểm xy của tay hoạt động và quỹ đạo cổ tay từ đầu đoạn. Tọa độ x được lật ngang như cấu hình webcam. Khung thiếu landmark có thông báo riêng và ngắt đường quỹ đạo. Thời gian hiện trên hình tính theo timeline nguồn 30 FPS. GIF chiếu chậm khoảng 14 khung/giây và dừng ngắn ở cuối từng đoạn. Các nhãn hiển thị lấy trực tiếp từ annotation. [Phân tích landmark và tiền xử lý](../data/DATASET_ANALYSIS.md)
 
 ## Banner và badges
 
@@ -8,7 +19,7 @@ Các asset ở đây được tạo riêng cho README và dùng đường dẫn 
 - `badges/*.svg`: đồ họa vector tĩnh cho các công nghệ có trong `pyproject.toml`. Python 3.11–3.12 là khoảng phiên bản khai báo; môi trường kiểm tra là Python 3.11/Windows.
 - Badge **60 passed** ghi nhận lượt kiểm thử cục bộ ngày 16/11/2026. Repository chưa có workflow CI, nên badge này không phải trạng thái CI.
 
-## GIF và ảnh giao diện
+## Tư liệu demo legacy
 
 - `landmark-demo.gif`: phát lại landmark xy từ một clip test của mỗi nhãn. Confidence và nhãn dự đoán được tính lại bằng `predict_gesture()` trên toàn bộ chuỗi đặc trưng của clip, dùng checkpoint notebook ở epoch 23.
 - `landmark-demo-still.png`: một khung hình của bản phát lại để xem khi không dùng ảnh động.
