@@ -1,7 +1,6 @@
 """Exercise the evaluation command with a known set of clip predictions."""
 
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
 from importlib.util import find_spec
 from io import StringIO
 import json
@@ -10,11 +9,12 @@ import tempfile
 import unittest
 
 from hand_tracking.cli import main
+from hand_tracking.config import load_config
 from hand_tracking.dataset import DatasetStore
 from hand_tracking.features import FEATURE_VERSION
 from hand_tracking.labels import CLASS_NAMES, Gesture
 
-from test_dataset import CONFIG, example_clip, temporary_config
+from test_dataset import CONFIG, example_clip
 
 
 @unittest.skipUnless(find_spec("torch"), "Evaluation requires PyTorch")
@@ -26,9 +26,7 @@ class EvaluationTests(unittest.TestCase):
         self.config_path = self.root / "configs" / "default.json"
         self.config_path.parent.mkdir()
         self.config_path.write_text(CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
-        self.config = replace(
-            temporary_config(self.root), checkpoint_path=self.root / "models" / "gesture_lstm.pt"
-        )
+        self.config = load_config(self.config_path)
         self.report_path = self.config.output_dir / "evaluation.json"
 
     def save_checkpoint(self, **overrides):
@@ -52,7 +50,7 @@ class EvaluationTests(unittest.TestCase):
             "epoch": 23,
         }
         checkpoint.update(overrides)
-        self.config.checkpoint_path.parent.mkdir()
+        self.config.checkpoint_path.parent.mkdir(parents=True)
         torch.save(checkpoint, self.config.checkpoint_path)
 
     def run_evaluate(self):

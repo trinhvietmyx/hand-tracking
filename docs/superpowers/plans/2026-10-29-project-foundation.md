@@ -36,7 +36,7 @@
 - src/hand_tracking/cli.py, __main__.py: main(argv=None) -> int; check và các lệnh dự kiến.
 - camera.py, landmarks.py, features.py, collection.py, dataset.py, model.py, training.py, evaluation.py, control.py, app.py: vị trí và hợp đồng dự kiến, chưa có thuật toán.
 - data/raw, data/processed: ba phiên train/validation/test; models, assets/hand_landmarker, outputs: tài nguyên sinh ra.
-- README.md, data/README.md, docs/ROADMAP.md: cách chạy, dữ liệu và thứ tự code tiếp.
+- README.md, docs/data/DATASET_GUIDE.md, docs/project/ROADMAP.md: cách chạy, dữ liệu và thứ tự code tiếp.
 - tests/test_cli.py: kiểm tra hành vi thực qua CLI, không kiểm tra số lượng thư mục hoặc nội dung văn bản.
 
 ### Task 1: Configuration and CLI foundation

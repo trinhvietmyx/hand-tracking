@@ -18,9 +18,9 @@
   "toggle_key": "f8",
   "stop_key": "f9",
   "scroll_steps": 3,
-  "raw_dir": "data/raw",
-  "processed_dir": "data/processed",
-  "output_dir": "outputs",
-  "checkpoint_path": "models/gesture_lstm.pt",
+  "raw_dir": "data/legacy/raw",
+  "processed_dir": "data/legacy/processed",
+  "output_dir": "experiments/legacy",
+  "checkpoint_path": "models/checkpoints/legacy/gesture_lstm.pt",
   "landmarker_path": "assets/hand_landmarker/hand_landmarker.task"
 }

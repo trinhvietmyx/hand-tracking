@@ -1,133 +1,123 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0"
-
-set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
-REM Load the project source from this folder even after moving it.
-set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
-
-if not exist "%PYTHON_EXE%" (
-    echo [ERROR] Khong tim thay moi truong Python tai: "%PYTHON_EXE%"
-    echo Hay tao moi truong truoc:
-    echo   py -3.11 -m venv .venv
-    echo   .\.venv\Scripts\python.exe -m pip install -r requirements-vision.lock.txt
-    echo   .\.venv\Scripts\python.exe -m pip install -e .
-    popd
+if errorlevel 1 (
+    echo [ERROR] Khong mo duoc thu muc du an: "%~dp0"
     exit /b 1
 )
 
-REM Neu co truyen tham so (vd: run.bat preview, run.bat check, run.bat test)
+set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
+set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
+set "IPN_CONFIG=configs/ipn_hands_candidate.json"
+set "LEGACY_CONFIG=configs/legacy.json"
+
+if not exist "%PYTHON_EXE%" (
+    echo [ERROR] Khong tim thay Python tai: "%PYTHON_EXE%"
+    echo Chay cac lenh sau trong thu muc du an:
+    echo   py -3.11 -m venv .venv
+    echo   .\.venv\Scripts\python.exe -m pip install -e ".[app,research]"
+    if "%~1"=="" pause
+    set "EXIT_CODE=1"
+    goto FINISH
+)
+
 if not "%~1"=="" goto CLI_MODE
 
 :MENU
-cls
+echo.
 echo ============================================================
-echo   HAND-TRACKING - MENU CHAY NHANH
+echo   HAND-TRACKING - IPN HANDS
 echo ============================================================
-echo   [1] Xem truoc camera va landmark (preview)
-echo   [2] Kiem tra cau hinh va moi truong (check)
-echo   [3] Thu du lieu pilot_01 (train, 10 clip/nhan)
-echo   [4] Thu du lieu tuy chinh (nhap session/split/count/label)
-echo   [5] Kiem tra du lieu da thu (dataset-check)
-echo   [6] Chay unit tests (unittest)
-echo   [7] Nhan dien va dieu khien bang cu chi (run)
+echo   [1] Chay ung vien IPN (Control OFF)
+echo   [2] Nghiem thu webcam IPN (ghi log JSONL)
+echo   [3] Xem truoc camera va landmark
+echo   [4] Kiem tra cau hinh ung vien IPN
+echo   [5] Kiem tra du lieu train/validation cua ung vien IPN
+echo   [6] Chay kiem thu tu dong
+echo   [7] Demo legacy (Control OFF)
 echo   [0] Thoat
 echo ============================================================
-set "CHOICE="
-set /p "CHOICE=Chon chuc nang (0-7): "
-
-if "%CHOICE%"=="1" goto DO_PREVIEW
-if "%CHOICE%"=="2" goto DO_CHECK
-if "%CHOICE%"=="3" goto DO_COLLECT_PILOT
-if "%CHOICE%"=="4" goto DO_COLLECT_CUSTOM
+choice /c 12345670 /n /m "Chon chuc nang (0-7): "
+set "CHOICE=%ERRORLEVEL%"
+if "%CHOICE%"=="1" goto DO_IPN
+if "%CHOICE%"=="2" goto DO_IPN_EVALUATION
+if "%CHOICE%"=="3" goto DO_PREVIEW
+if "%CHOICE%"=="4" goto DO_CHECK
 if "%CHOICE%"=="5" goto DO_DATASET_CHECK
 if "%CHOICE%"=="6" goto DO_TEST
-if "%CHOICE%"=="7" goto DO_RUN
-if "%CHOICE%"=="0" goto EXIT_CLEAN
+if "%CHOICE%"=="7" goto DO_LEGACY
+set "EXIT_CODE=0"
+if "%CHOICE%"=="255" set "EXIT_CODE=1"
+goto FINISH
 
-echo Lua chon khong hop le!
-timeout /t 1 >nul
-goto MENU
+:DO_IPN
+"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" run
+goto MENU_RESULT
+
+:DO_IPN_EVALUATION
+set "EVALUATION_LOG=experiments\ipn_hands\realtime\ipn_%RANDOM%_%RANDOM%.jsonl"
+if exist "%EVALUATION_LOG%" goto DO_IPN_EVALUATION
+echo.
+echo Log phien thu: "%CD%\%EVALUATION_LOG%"
+echo Dung ten file bo duoi .jsonl lam session_id trong mau CSV.
+echo Control OFF khi khoi dong. F8 bat/tat dieu khien. F9 thoat.
+"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" run --evaluation-log "%EVALUATION_LOG%"
+goto MENU_RESULT
 
 :DO_PREVIEW
-echo.
-"%PYTHON_EXE%" -m hand_tracking preview
-echo.
-pause
-goto MENU
+"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" preview
+goto MENU_RESULT
 
 :DO_CHECK
-echo.
-"%PYTHON_EXE%" -m hand_tracking check
-echo.
-pause
-goto MENU
-
-:DO_COLLECT_PILOT
-echo.
-"%PYTHON_EXE%" -m hand_tracking collect --session pilot_01 --split train --count 10
-echo.
-pause
-goto MENU
-
-:DO_COLLECT_CUSTOM
-echo.
-set "SESSION=pilot_01"
-set "SPLIT=train"
-set "COUNT=10"
-set "LABEL="
-set /p "SESSION=Nhap ten session [mac dinh: pilot_01]: "
-set /p "SPLIT=Nhap split (train/validation/test) [mac dinh: train]: "
-set /p "COUNT=Nhap so clip moi nhan [mac dinh: 10]: "
-set /p "LABEL=Nhap nhan cu the (bo trong = thu ca 5 nhan): "
-echo.
-if "%LABEL%"=="" (
-    "%PYTHON_EXE%" -m hand_tracking collect --session "%SESSION%" --split "%SPLIT%" --count %COUNT%
-) else (
-    "%PYTHON_EXE%" -m hand_tracking collect --session "%SESSION%" --split "%SPLIT%" --count %COUNT% --label "%LABEL%"
-)
-echo.
-pause
-goto MENU
+"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" check
+goto MENU_RESULT
 
 :DO_DATASET_CHECK
 echo.
-set "CHECK_SPLIT=train"
-set /p "CHECK_SPLIT=Nhap split can kiem tra (train/validation/test) [mac dinh: train]: "
-echo.
-"%PYTHON_EXE%" -m hand_tracking dataset-check --split "%CHECK_SPLIT%"
-echo.
-pause
+echo   [1] Train
+echo   [2] Validation
+echo   [0] Quay lai
+choice /c 120 /n /m "Chon tap du lieu: "
+set "CHOICE=%ERRORLEVEL%"
+if "%CHOICE%"=="1" goto CHECK_TRAIN
+if "%CHOICE%"=="2" goto CHECK_VALIDATION
+if "%CHOICE%"=="255" goto MENU_RESULT
 goto MENU
+
+:CHECK_TRAIN
+"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" dataset-check --split train
+goto MENU_RESULT
+
+:CHECK_VALIDATION
+"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" dataset-check --split validation
+goto MENU_RESULT
 
 :DO_TEST
-echo.
 "%PYTHON_EXE%" -m unittest discover -s tests -v
-echo.
-pause
-goto MENU
+goto MENU_RESULT
 
-:DO_RUN
-echo.
-"%PYTHON_EXE%" -m hand_tracking run
+:DO_LEGACY
+"%PYTHON_EXE%" -m hand_tracking --config "%LEGACY_CONFIG%" run
+goto MENU_RESULT
+
+:MENU_RESULT
+if errorlevel 1 echo [ERROR] Lenh ket thuc voi ma %ERRORLEVEL%.
 echo.
 pause
 goto MENU
 
 :CLI_MODE
-if /I "%~1"=="test" goto CLI_TEST
+if /i "%~1"=="test" goto CLI_TEST
 "%PYTHON_EXE%" -m hand_tracking %*
 set "EXIT_CODE=%ERRORLEVEL%"
-popd
-exit /b %EXIT_CODE%
+goto FINISH
 
 :CLI_TEST
 shift
 "%PYTHON_EXE%" -m unittest discover -s tests -v %1 %2 %3 %4 %5 %6 %7 %8 %9
 set "EXIT_CODE=%ERRORLEVEL%"
+goto FINISH
+
+:FINISH
 popd
 exit /b %EXIT_CODE%
-
-:EXIT_CLEAN
-popd
-exit /b 0

@@ -1,0 +1,410 @@
+"""Validation-only replay of the causal webcam buffer and gesture gate."""
+
+from dataclasses import replace
+import csv
+import json
+from math import isfinite
+from statistics import fmean, stdev
+from typing import Iterable
+
+import numpy as np
+import torch
+from zipfile import ZipFile
+
+from .control import GestureGate
+from .dataset import load_split
+from .features import SequenceBuffer, wrist_is_stationary, wrist_moving_right, wrist_moving_up
+from .ipn_hands import SOURCE_FPS, _segments, action_label, frame_features, read_manifest
+from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verify_sources
+from .labels import CLASS_NAMES, Gesture
+from .model import load_gesture_model
+
+
+ACTION_NAMES = tuple(name for name in CLASS_NAMES if name != "BACKGROUND")
+DEFAULT_THRESHOLDS = (0.80, 0.85, 0.90, 0.95, 0.98)
+EVENT_MATCH_GRACE_MS = 500.0
+
+
+def _percentiles(values: list[float]) -> dict:
+    if not values:
+        return {"count": 0, "p50": None, "p95": None}
+    return {
+        "count": len(values),
+        "p50": float(np.percentile(values, 50)),
+        "p95": float(np.percentile(values, 95)),
+    }
+
+
+def always_background_metrics(targets: Iterable[int]) -> dict:
+    """Score the trivial BACKGROUND-only classifier on the same validation rows."""
+    targets = np.asarray(list(targets), dtype=np.int64)
+    class_count = len(CLASS_NAMES)
+    if (targets.ndim != 1 or not len(targets)
+            or np.any(targets < 0) or np.any(targets >= class_count)):
+        raise ValueError("targets must be a non-empty vector of valid class IDs")
+    support = np.bincount(targets, minlength=class_count)
+    confusion = np.zeros((class_count, class_count), dtype=np.int64)
+    confusion[:, 0] = support
+    precision = np.divide(
+        confusion.diagonal(), confusion.sum(axis=0),
+        out=np.zeros(class_count, dtype=np.float64), where=confusion.sum(axis=0) > 0,
+    )
+    recall = np.divide(
+        confusion.diagonal(), support,
+        out=np.zeros(class_count, dtype=np.float64), where=support > 0,
+    )
+    f1 = np.divide(
+        2 * precision * recall, precision + recall,
+        out=np.zeros(class_count, dtype=np.float64), where=(precision + recall) > 0,
+    )
+    return {
+        "classifier": "always_BACKGROUND",
+        "samples": int(len(targets)),
+        "support": {name: int(support[index]) for index, name in enumerate(CLASS_NAMES)},
+        "accuracy": float(confusion.trace() / len(targets)),
+        "macro_precision": float(precision.mean()),
+        "macro_recall": float(recall.mean()),
+        "balanced_accuracy": float(recall[support > 0].mean()),
+        "macro_f1": float(f1.mean()),
+        "confusion_matrix": confusion.tolist(),
+    }
+
+
+def score_events(events: Iterable[dict], confirmations: Iterable[dict],
+                 background_duration_ms_by_video: dict[str, float], *,
+                 match_grace_ms: float = EVENT_MATCH_GRACE_MS) -> dict:
+    """Match gate confirmations to annotated gestures and summarize errors.
+
+    A direction is a detected event when a matching confirmation falls from
+    the annotated onset through 500 ms after its annotated end. One confirmation
+    can match only one event. Further matching confirmations are duplicates.
+    """
+    if not isfinite(match_grace_ms) or match_grace_ms < 0:
+        raise ValueError("match_grace_ms must be finite and non-negative")
+    events = list(events)
+    confirmations = sorted(confirmations, key=lambda row: (row["video_id"], row["timestamp_ms"]))
+    by_video = {}
+    for event in events:
+        if event["label"] not in ACTION_NAMES:
+            raise ValueError(f"Not an action label: {event['label']}")
+        if event["end_ms"] < event["start_ms"]:
+            raise ValueError("Event end must not precede its start")
+        by_video.setdefault(event["video_id"], []).append(event)
+
+    matched_event_ids = set()
+    latencies = []
+    delays_after_end = []
+    early_count = 0
+    wrong_direction = 0
+    duplicates = 0
+    background_false = 0
+    for confirmation in confirmations:
+        timestamp = float(confirmation["timestamp_ms"])
+        gesture = confirmation["gesture"]
+        if gesture not in ACTION_NAMES:
+            raise ValueError(f"Not an action confirmation: {gesture}")
+        candidates = [
+            event for event in by_video.get(confirmation["video_id"], ())
+            if event["subject_id"] == confirmation["subject_id"]
+            and event["start_ms"] <= timestamp <= event["end_ms"] + match_grace_ms
+        ]
+        current = [event for event in candidates if timestamp <= event["end_ms"]]
+        exact = [event for event in candidates if event["label"] == gesture]
+        unmatched_exact = [event for event in exact if event["event_id"] not in matched_event_ids]
+
+        if unmatched_exact:
+            event = min(unmatched_exact, key=lambda item: (
+                0 if item in current else 1,
+                max(0.0, item["start_ms"] - timestamp),
+                abs(timestamp - item["end_ms"]),
+            ))
+            matched_event_ids.add(event["event_id"])
+            latency = timestamp - float(event["end_ms"])
+            latencies.append(latency)
+            delays_after_end.append(max(0.0, latency))
+            early_count += int(latency < 0)
+        elif current:
+            wrong_direction += 1
+        elif exact:
+            duplicates += 1
+        elif confirmation.get("actual_label", "BACKGROUND") in ACTION_NAMES:
+            wrong_direction += 1
+        else:
+            background_false += 1
+
+    detected = len(matched_event_ids)
+    per_gesture = {}
+    for label in ACTION_NAMES:
+        label_events = [event for event in events if event["label"] == label]
+        count = len(label_events)
+        label_detected = sum(event["event_id"] in matched_event_ids for event in label_events)
+        per_gesture[label] = {
+            "events": count,
+            "detected": label_detected,
+            "missed": count - label_detected,
+            "recall": label_detected / count if count else None,
+        }
+    recalls = [row["recall"] for row in per_gesture.values() if row["recall"] is not None]
+    background_ms = float(sum(background_duration_ms_by_video.values()))
+    background_minutes = background_ms / 60_000
+    return {
+        "gesture_events": len(events),
+        "detected_events": detected,
+        "missed_events": len(events) - detected,
+        "event_recall": detected / len(events) if events else None,
+        "event_macro_recall": fmean(recalls) if recalls else None,
+        "per_gesture": per_gesture,
+        "confirmation_count": len(confirmations),
+        "wrong_direction_confirmations": wrong_direction,
+        "duplicate_confirmations": duplicates,
+        "background_false_activations": background_false,
+        "background_duration_minutes": background_minutes,
+        "false_activations_per_background_minute": (
+            background_false / background_minutes if background_minutes > 0 else None
+        ),
+        "early_confirmations": early_count,
+        "signed_latency_ms": _percentiles(latencies),
+        "delay_after_event_end_ms": _percentiles(delays_after_end),
+    }
+
+
+def select_threshold(rows: list[dict]) -> dict:
+    """Select within subject-level one-SE, then minimize background activations."""
+    prepared = []
+    for row in rows:
+        subject_scores = [float(value) for value in row["subject_macro_recall"]]
+        if not subject_scores or any(not isfinite(value) for value in subject_scores):
+            raise ValueError("Each threshold needs finite subject macro-recall values")
+        mean = fmean(subject_scores)
+        standard_error = stdev(subject_scores) / len(subject_scores) ** 0.5 if len(subject_scores) > 1 else 0.0
+        false_rate = row["false_activations_per_background_minute"]
+        if false_rate is None or not isfinite(float(false_rate)) or false_rate < 0:
+            raise ValueError("Each threshold needs a finite false activation rate")
+        prepared.append({**row, "mean_subject_macro_recall": mean,
+                         "subject_standard_error": standard_error})
+    if not prepared:
+        raise ValueError("At least one threshold result is required")
+    best_mean = max(row["mean_subject_macro_recall"] for row in prepared)
+    best = max(prepared, key=lambda row: row["mean_subject_macro_recall"])
+    cutoff = best_mean - best["subject_standard_error"]
+    for row in prepared:
+        row["eligible_one_se"] = row["mean_subject_macro_recall"] >= cutoff
+    eligible = [row for row in prepared if row["eligible_one_se"]]
+    selected = min(eligible, key=lambda row: (
+        row["false_activations_per_background_minute"],
+        -row["mean_subject_macro_recall"],
+        row["threshold"],
+    ))
+    return {"threshold": selected["threshold"],
+            "selected_threshold": selected["threshold"],
+            "one_se_cutoff": cutoff,
+            "eligible_one_se": selected["eligible_one_se"],
+            "results": prepared}
+
+
+def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
+    """Apply the live GestureGate to ordered reset/prediction steps."""
+    gate = GestureGate(config)
+    confirmations = []
+    for step in stream:
+        timestamp_ms = step["timestamp_ms"]
+        if step.get("reset"):
+            gate.update(None, 0.0, timestamp_ms)
+            continue
+        confirmed = gate.update(
+            Gesture[step["prediction"]], float(step["confidence"]), timestamp_ms,
+            stationary_wrist=step.get("stationary_wrist", False),
+            rightward_motion=step.get("rightward_motion", False),
+            upward_motion=step.get("upward_motion", False),
+        )
+        if confirmed is not None:
+            confirmations.append({
+                "timestamp_ms": timestamp_ms,
+                "gesture": confirmed.name,
+                "confidence": float(step["confidence"]),
+                "actual_label": step.get("actual_label", "BACKGROUND"),
+            })
+    return confirmations
+
+
+def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[int, int, int]],
+               landmarks: ZipFile, model, config) -> tuple[list[dict], list[dict], float, dict]:
+    timeline = np.zeros(frame_count, dtype=np.int64)
+    events, background_ms = [], 0.0
+    for segment_index, (source, start, end) in enumerate(segments):
+        gesture = action_label(source, mirror=config.mirror)
+        timeline[start - 1:end] = int(gesture)
+        if gesture == Gesture.BACKGROUND:
+            background_ms += (end - start + 1) * 1000.0 / SOURCE_FPS
+        else:
+            events.append({"subject_id": subject, "video_id": video,
+                           "event_id": f"{video}:{segment_index}", "label": gesture.name,
+                           "start_ms": (start - 1) * 1000.0 / SOURCE_FPS,
+                           "end_ms": (end - 1) * 1000.0 / SOURCE_FPS})
+
+    member = f"landmarks_mp_hands/{video}.json"
+    frames = json.loads(landmarks.read(member))
+    if len(frames) != frame_count:
+        raise ValueError(f"Landmark frame count differs for validation video {video}.")
+    active_hand = "Right" if video.split("_")[2] == "R" else "Left"
+    buffer = SequenceBuffer(config.sequence_length, config.sample_rate_hz)
+    sequences, stream = [], []
+    reset_recorded = False
+    for frame_index in range(frame_count):
+        timestamp_ms = frame_index * 1000.0 / SOURCE_FPS
+        vector = frame_features(frames[f"{video}_{frame_index + 1:06d}.jpg"],
+                                active_hand, mirror=config.mirror)
+        sequence = buffer.push(timestamp_ms, vector)
+        if sequence is not None:
+            stream.append({"timestamp_ms": timestamp_ms,
+                           "sequence_index": len(sequences),
+                           "stationary_wrist": wrist_is_stationary(sequence, config.stationary_wrist_threshold),
+                           "actual_label": Gesture(int(timeline[frame_index])).name})
+            sequences.append(sequence)
+            reset_recorded = False
+        elif buffer.size < config.sequence_length and not reset_recorded:
+            stream.append({"timestamp_ms": timestamp_ms, "reset": True})
+            reset_recorded = True
+    del frames
+
+    labels, confidences = [], []
+    if sequences:
+        inputs = np.stack(sequences)
+        with torch.inference_mode():
+            for offset in range(0, len(inputs), 256):
+                probabilities = model(torch.from_numpy(inputs[offset:offset + 256])).softmax(dim=1)
+                confidence, label_ids = probabilities.max(dim=1)
+                labels.extend(label_ids.tolist())
+                confidences.extend(confidence.tolist())
+    for step in stream:
+        if "sequence_index" in step:
+            index = step.pop("sequence_index")
+            label = Gesture(int(labels[index]))
+            step["prediction"] = label.name
+            step["confidence"] = float(confidences[index])
+            step["rightward_motion"] = wrist_moving_right(
+                sequences[index], config.right_motion_min_displacement
+            )
+            step["upward_motion"] = label == Gesture.SWIPE_UP and wrist_moving_up(
+                sequences[index], config.up_motion_min_displacement, config.sample_rate_hz,
+            )
+    return events, stream, background_ms, {
+        "frames": frame_count,
+        "valid_mp_hands_sequences": len(sequences),
+        "direction_events": len(events),
+        "background_minutes": background_ms / 60_000,
+    }
+
+
+def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHOLDS) -> dict:
+    """Run causal streaming-window inference/gate replay on validation videos only."""
+    if config.dataset_source != "ipn_hands" or config.landmark_source != "mediapipe_hands":
+        raise ValueError("Runtime replay requires the IPN HandS MediaPipe Hands candidate config.")
+    if not thresholds or any(not 0 < value <= 1 for value in thresholds):
+        raise ValueError("Thresholds must be a non-empty sequence in (0, 1].")
+    manifest = read_manifest(config)
+    annotation_path = source_archive(config.raw_dir, "IPN_HandS_annotations.zip")
+    landmark_path = source_archive(config.raw_dir, "IPN_HandS_landmarks_MPHands.zip")
+    source_provenance = verify_sources(config.raw_dir)
+    mp_provenance = verify_mediapipe_hands(config.raw_dir)
+    model, epoch = load_gesture_model(config)
+    checkpoint_hash = checksum(config.checkpoint_path)
+    manifest_hash = checksum(config.processed_dir / "manifest.json")
+    _, validation_targets, _ = load_split(config, "validation")
+    baseline = always_background_metrics(validation_targets)
+
+    with ZipFile(annotation_path) as annotations, ZipFile(landmark_path) as landmarks:
+        frame_counts = {
+            row["video"]: int(row["frames_ipnhands"])
+            for row in csv.DictReader(annotations.read("frame_counts.csv").decode().splitlines())
+        }
+        video_ids = sorted(video for video, split in manifest["video_splits"].items()
+                           if split == "validation")
+        all_events, streams, background_by_video, video_summaries = [], {}, {}, {}
+        subject_by_video = {
+            row["session_id"]: row["subject_id"] for row in manifest["rows"]
+            if row["split"] == "validation"
+        }
+        for video in video_ids:
+            if video not in frame_counts:
+                raise ValueError(f"Missing frame count for validation video {video}.")
+            segments = _segments(annotations, video, frame_counts[video])
+            events, stream, background_ms, video_summary = _run_video(
+                video, subject_by_video[video],
+                frame_counts[video], segments, landmarks, model, config,
+            )
+            all_events.extend(events)
+            streams[video] = stream
+            background_by_video[video] = background_ms
+            video_summaries[video] = {**video_summary, "subject_id": subject_by_video[video]}
+
+    threshold_results = []
+    for threshold in thresholds:
+        threshold_config = replace(config, confidence_threshold=float(threshold))
+        subject = None
+        confirmations = []
+        for video, stream in streams.items():
+            video_confirmations = replay_gate_stream(stream, threshold_config)
+            for confirmation in video_confirmations:
+                confirmations.append({
+                    "subject_id": subject_by_video[video], "video_id": video,
+                    **confirmation,
+                })
+        overall = score_events(all_events, confirmations, background_by_video)
+        subject_metrics = {}
+        for subject_id in sorted({event["subject_id"] for event in all_events}):
+            subject_events = [event for event in all_events if event["subject_id"] == subject_id]
+            subject_confirmations = [row for row in confirmations if row["subject_id"] == subject_id]
+            subject_background = {
+                video: duration for video, duration in background_by_video.items()
+                if subject_by_video[video] == subject_id
+            }
+            subject_metrics[subject_id] = score_events(
+                subject_events, subject_confirmations, subject_background
+            )
+        recalls = [metric["event_macro_recall"] for metric in subject_metrics.values()
+                   if metric["event_macro_recall"] is not None]
+        threshold_results.append({
+            "threshold": float(threshold),
+            "subject_macro_recall": recalls,
+            "false_activations_per_background_minute": overall[
+                "false_activations_per_background_minute"],
+            "overall": overall,
+            "per_subject": subject_metrics,
+        })
+    selection = select_threshold(threshold_results)
+    return {
+        "schema_version": 1,
+        "evaluation": "validation_only_causal_gate_replay",
+        "independent_real_time_validation": False,
+        "test_arrays_loaded": False,
+        "test_labels_used_for_metrics_or_selection": False,
+        "manifest_loader_validated_metadata_for_all_splits": True,
+        "validation_npz_loaded_for_always_background_reference": True,
+        "validation_subjects": sorted({row["subject_id"] for row in manifest["rows"]
+                                        if row["split"] == "validation"}),
+        "validation_videos": video_ids,
+        "sequence_length": config.sequence_length,
+        "sample_rate_hz": config.sample_rate_hz,
+        "checkpoint_epoch": epoch,
+        "checkpoint_sha256": checkpoint_hash,
+        "validation_manifest_sha256": manifest_hash,
+        "window_level_baseline": baseline,
+        "source_archives": {**source_provenance,
+                            "IPN_HandS_landmarks_MPHands.zip": mp_provenance},
+        "runtime_gate": {
+            "stable_ms": config.stable_ms,
+            "min_predictions": config.min_predictions,
+            "cooldown_ms": config.cooldown_ms,
+            "background_ms": config.background_ms,
+            "stationary_wrist_threshold": config.stationary_wrist_threshold,
+            "up_motion_min_displacement": config.up_motion_min_displacement,
+            "right_motion_min_displacement": config.right_motion_min_displacement,
+            "right_motion_confidence_threshold": config.right_motion_confidence_threshold,
+            "right_motion_stable_ms": config.right_motion_stable_ms,
+            "right_motion_release_ms": config.background_ms if config.right_motion_min_displacement > 0 else None,
+            "event_match_grace_ms": EVENT_MATCH_GRACE_MS,
+        },
+        "video_summaries": video_summaries,
+        "selection": selection,
+    }

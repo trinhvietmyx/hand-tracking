@@ -1,0 +1,50 @@
+{
+  "base_config": "configs/ipn_hands.json",
+  "output_root": "experiments/ipn_hands/runs",
+  "variant_dataset_root": "data/processed/ipn_hands",
+  "dataset_roots": {
+    "ground_truth": "data/processed/ipn_hands/ground_truth/len30",
+    "mediapipe_hands": "data/processed/ipn_hands/mediapipe_hands/len30"
+  },
+  "landmark_sources": [
+    "ground_truth",
+    "mediapipe_hands"
+  ],
+  "representations": [
+    "absolute",
+    "motion_relative"
+  ],
+  "depths": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "hidden_sizes": [
+    32,
+    64,
+    128
+  ],
+  "sequence_lengths": [
+    20,
+    30,
+    40
+  ],
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "screen_seed": 42,
+  "validation_subjects": 7,
+  "split_seed": 42,
+  "epochs": 30,
+  "batch_size": 64,
+  "threads": 2,
+  "patience": 5,
+  "min_delta": 0.0001,
+  "mirror_training": true,
+  "latency_warmup": 20,
+  "latency_repeats": 200
+}

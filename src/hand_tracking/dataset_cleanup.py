@@ -7,7 +7,9 @@ import re
 import shutil
 from uuid import uuid4
 
-from .dataset import DatasetError, MANIFEST_FIELDS, SPLITS, _contract, _read_manifest
+from .dataset import (
+    DatasetError, MANIFEST_FIELDS, SPLITS, _contract, _read_manifest, legacy_recording_path,
+)
 from .labels import Gesture
 
 
@@ -22,7 +24,7 @@ def _record_paths(config, row):
     for field, root, extension in (("raw_path", config.raw_dir, "avi"),
                                    ("processed_path", config.processed_dir, "npz")):
         root = root.resolve()
-        actual = (config.project_root / row[field]).resolve()
+        actual = legacy_recording_path(config, row[field]).resolve()
         expected = (root / row["split"] / row["label"]
                     / f"{row['session_id']}_{row['clip_id']}.{extension}").resolve()
         if actual != expected or not actual.is_relative_to(root):
@@ -35,7 +37,7 @@ def _backup_folder(config, removal_id):
     if not re.fullmatch(r"[0-9a-f]{32}", removal_id):
         raise DatasetError("Invalid backup ID.")
     root = config.project_root.resolve()
-    folder = (root / "data/removed" / removal_id).resolve()
+    folder = (config.legacy_data_dir / "removed" / removal_id).resolve()
     if not folder.is_relative_to(root):
         raise DatasetError("Backup directory must stay within this project.")
     return folder
@@ -57,7 +59,7 @@ def _write_csv(path, rows):
 
 def _move_and_commit(config, moves, rows):
     """Roll back this operation's file moves if the atomic manifest commit fails."""
-    manifest = config.project_root / "data/manifest.csv"
+    manifest = config.legacy_data_dir / "manifest.csv"
     temporary = manifest.with_name(f".manifest_{uuid4().hex}.tmp")
     moved = []
     try:
@@ -103,7 +105,7 @@ def remove_recordings(config, session_id, split, label, last=False, apply=False)
     if not apply or not selected:
         return report
     folder.mkdir(parents=True)
-    shutil.copyfile(config.project_root / "data/manifest.csv", folder / "manifest_before.csv")
+    shutil.copyfile(config.legacy_data_dir / "manifest.csv", folder / "manifest_before.csv")
     _write_csv(folder / "removed.csv", selected)
     selected_ids = {row["clip_id"] for row in selected}
     remaining = [row for row in rows if row["clip_id"] not in selected_ids]
@@ -133,7 +135,7 @@ def restore_recordings(config, removal_id, apply=False):
         if row["clip_id"] in active_ids or row["clip_id"] in selected_ids:
             raise DatasetError("A backup clip is already active or duplicated; no files were overwritten.")
         selected_ids.add(row["clip_id"])
-        session_path = config.project_root / "data/sessions" / f"{row['session_id']}.json"
+        session_path = config.legacy_data_dir / "sessions" / f"{row['session_id']}.json"
         expected = {**_contract(config), "session_id": row["session_id"], "split": row["split"]}
         if not session_path.is_file() or json.loads(session_path.read_text(encoding="utf-8")) != expected:
             raise DatasetError("Session preprocessing metadata is missing or incompatible.")

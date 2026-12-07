@@ -34,7 +34,7 @@ class HandTracker:
         if not model_path.is_file():
             raise FileNotFoundError(
                 f"Hand Landmarker model is missing: {model_path}. "
-                "Follow assets/hand_landmarker/README.md to download it."
+                "Follow docs/project/HAND_LANDMARKER.md to download it."
             )
         import mediapipe as mp
 

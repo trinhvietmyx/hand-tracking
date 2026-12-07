@@ -17,7 +17,7 @@ from hand_tracking.labels import Gesture
 from test_dataset import temporary_config
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "default.json"
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "legacy.json"
 
 
 def one_hand():

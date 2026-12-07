@@ -117,23 +117,21 @@ logs/
 Thumbs.db
 Desktop.ini
 
-# Local recordings, extracted features, manifests and session metadata.
-# Keep dataset instructions and empty-directory placeholders in Git.
+# Local IPN HandS archives, prepared splits and legacy recordings/metadata.
+# Version the legacy split placeholders.
 /data/**
 !/data/**/
-!/data/README.md
 !/data/**/.gitkeep
 
-# Trained weights, downloaded landmark model and generated evaluation output.
+# Trained weights and the downloaded landmark model.
 /models/**
-!/models/README.md
-!/models/.gitkeep
 /assets/hand_landmarker/*.task
-/outputs/**
-!/outputs/README.md
-!/outputs/.gitkeep
 
-# Generated machine-learning experiment logs.
+# Generated experiment artifacts, notebook execution copies and frozen backups.
+/experiments/*
+/outputs/
+/notebooks/**/*.executed.ipynb
+/archives/
 /runs/
 /wandb/
 /mlruns/

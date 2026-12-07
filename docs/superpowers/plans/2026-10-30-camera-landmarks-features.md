@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11, NumPy, OpenCV contrib, MediaPipe Hand Landmarker, unittest.
 
-**Spec:** D:/Learn/Hutech/Do_an_chuyen_nganh/Documents/DAC_TA_NHAN_DIEN_CU_CHI_TAY_DONG_VA_DIEU_KHIEN_MAY_TINH_KHONG_CHAM.md — 1.1, bước kế tiếp của docs/ROADMAP.md.
+**Spec:** D:/Learn/Hutech/Do_an_chuyen_nganh/Documents/DAC_TA_NHAN_DIEN_CU_CHI_TAY_DONG_VA_DIEU_KHIEN_MAY_TINH_KHONG_CHAM.md — 1.1, bước kế tiếp của docs/project/ROADMAP.md.
 
 ## Global Constraints
 
@@ -56,6 +56,6 @@
 
 ## Verification
 
-26 test pass; compileall, CLI help/check và pip check thành công. Webcam thật chạy headless 30 frame và cửa sổ 15 frame, không có tay trong hai lượt đó. Model thật nhận một/hai tay trên mẫu chính thức, tạo được 44 đặc trưng và ghép [30,44] từ đặc trưng tĩnh. Đã ghi nhận độ chậm một frame khi tracker đổi cảnh đột ngột; không coi đây là đánh giá cử chỉ động. Chi tiết ở docs/VERIFICATION-2026-10-30.md.
+26 test pass; compileall, CLI help/check và pip check thành công. Webcam thật chạy headless 30 frame và cửa sổ 15 frame, không có tay trong hai lượt đó. Model thật nhận một/hai tay trên mẫu chính thức, tạo được 44 đặc trưng và ghép [30,44] từ đặc trưng tĩnh. Đã ghi nhận độ chậm một frame khi tracker đổi cảnh đột ngột; không coi đây là đánh giá cử chỉ động. Chi tiết ở docs/evaluation/VERIFICATION-2026-10-30.md.
 
 Người dùng đã yêu cầu thực hiện bước kế tiếp; triển khai trực tiếp trong phiên này. Không tạo commit/push hoặc mở rộng sang huấn luyện/điều khiển.

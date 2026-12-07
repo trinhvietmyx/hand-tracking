@@ -1,0 +1,6 @@
+{
+  "project_config": "configs/legacy.json",
+  "checkpoint_path": "models/checkpoints/legacy/notebook/gesture_lstm.pt",
+  "runs_dir": "experiments/legacy/notebook/runs",
+  "threshold_b": null
+}

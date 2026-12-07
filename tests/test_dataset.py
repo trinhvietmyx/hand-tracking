@@ -14,7 +14,7 @@ from hand_tracking.config import load_config
 from hand_tracking.labels import Gesture
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "default.json"
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "legacy.json"
 
 
 def temporary_config(root):
@@ -71,6 +71,35 @@ class DatasetTests(unittest.TestCase):
         self.assertNotEqual(first["clip_id"], second["clip_id"])
         self.assertEqual((self.root / first["raw_path"]).read_bytes(), original)
         self.assertEqual(resumed.counts()["BACKGROUND"], 2)
+
+    def test_relocated_legacy_recordings_and_backups_keep_original_metadata(self):
+        from hand_tracking.dataset_cleanup import remove_recordings, restore_recordings
+
+        store = dataset.DatasetStore(self.config, "pilot_01", "train")
+        kept = store.save(example_clip(), Gesture.SWIPE_LEFT)
+        removed = store.save(example_clip(), Gesture.SWIPE_RIGHT)
+        backup = remove_recordings(self.config, "pilot_01", "train", Gesture.SWIPE_RIGHT,
+                                   apply=True)
+
+        old_data = self.root / "data"
+        legacy = old_data / "legacy"
+        legacy.mkdir()
+        for name in ("raw", "processed", "sessions", "removed", "manifest.csv"):
+            (old_data / name).rename(legacy / name)
+        relocated = replace(self.config, raw_dir=legacy / "raw", processed_dir=legacy / "processed")
+        manifest = legacy / "manifest.csv"
+        original_manifest = manifest.read_bytes()
+
+        resumed = dataset.DatasetStore(relocated, "pilot_01", "train")
+        self.assertEqual(resumed.counts()["SWIPE_LEFT"], 1)
+        _, _, rows = dataset.load_split(relocated, "train")
+        self.assertEqual(rows, [kept])
+        self.assertEqual(manifest.read_bytes(), original_manifest)
+        self.assertEqual(remove_recordings(relocated, "pilot_01", "train",
+                                           Gesture.SWIPE_LEFT)["matched"], 1)
+        self.assertEqual(restore_recordings(relocated, backup["removal_id"], apply=True)["restored"], 1)
+        _, _, rows = dataset.load_split(relocated, "train")
+        self.assertEqual(rows, [kept, removed])
 
     def test_session_cannot_move_to_another_split_or_mirror_contract(self):
         dataset.DatasetStore(self.config, "pilot_01", "train")

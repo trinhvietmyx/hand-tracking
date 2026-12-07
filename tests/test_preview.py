@@ -13,7 +13,7 @@ from hand_tracking import app, camera, landmarks
 from hand_tracking.config import load_config
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "default.json"
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "legacy.json"
 
 
 class PreviewTests(unittest.TestCase):
@@ -104,6 +104,19 @@ class PreviewTests(unittest.TestCase):
             except cv2.error:
                 self.fail("Closing the native window should end preview without an OpenCV traceback")
         self.assertEqual(summary["frames"], 1)
+
+    def test_long_ipn_footer_fits_the_camera_frame(self):
+        config = load_config(CONFIG.with_name("ipn_hands_candidate.json"))
+        image = np.zeros((config.frame_height, config.frame_width, 3), dtype=np.uint8)
+        observation = landmarks.HandObservation(None, 0, None, "no_hand")
+        footer = "Control OFF | NOG - Non-gesture / other 100.0% | Confirmed: SCROLL DOWN (9999)"
+        with patch.object(app.cv2, "putText") as draw_text:
+            app.draw_preview(image, observation, "no_hand", 0, config, fps=20, footer=footer)
+
+        _, text, (x, _), font, scale, _, thickness, _ = draw_text.call_args.args
+        (width, _), _ = cv2.getTextSize(text, font, scale, thickness)
+        self.assertEqual(text, footer)
+        self.assertLessEqual(x + width, config.frame_width)
 
 
 if __name__ == "__main__":

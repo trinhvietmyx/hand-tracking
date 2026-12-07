@@ -35,7 +35,7 @@
 - app.py: dùng chung draw_preview và poll_key; preview giữ nguyên hành vi.
 - cli.py: collect --session NAME --split train --count 10 [--label NAME]; dataset-check --split train.
 - tests/test_collection.py, tests/test_dataset.py, tests/test_cli.py: thuật toán thật, tệp tạm và I/O camera/tracker được thay ở biên.
-- README.md, data/README.md, docs/COLLECTION.md, docs/ROADMAP.md, .gitignore: cách thu và bảo vệ dữ liệu sinh ra.
+- README.md, docs/data/DATASET_GUIDE.md, docs/data/COLLECTION.md, docs/project/ROADMAP.md, .gitignore: cách thu và bảo vệ dữ liệu sinh ra.
 
 ### Task 1: A complete clip and dataset storage
 

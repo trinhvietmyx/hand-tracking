@@ -33,6 +33,44 @@ def extract_features(landmarks_xy, frame_size: tuple[int, int]) -> np.ndarray:
     return result
 
 
+def wrist_is_stationary(sequence: np.ndarray, threshold: float) -> bool:
+    """Compare the central wrist range with a fraction of the longer image side."""
+    if threshold == 0:
+        return False
+    # Ignore isolated landmark spikes. The last two features hold global wrist xy.
+    low, high = np.percentile(sequence[:, -2:], [10, 90], axis=0)
+    return bool(np.linalg.norm(high - low) <= threshold)
+
+
+def wrist_moving_right(sequence: np.ndarray, min_displacement: float) -> bool:
+    """Check for sustained rightward wrist displacement in screen coordinates."""
+    if min_displacement == 0:
+        return False
+    wrist = sequence[:, -2:]
+    edge = max(1, len(wrist) // 4)
+    dx, dy = np.median(wrist[-edge:], axis=0) - np.median(wrist[:edge], axis=0)
+    horizontal_path = np.abs(np.diff(wrist[:, 0])).sum()
+    # Require horizontal dominance and reject a largely back-and-forth path.
+    return bool(dx >= min_displacement and dx >= 1.5 * abs(dy) and dx >= 0.5 * horizontal_path)
+
+
+def wrist_moving_up(sequence: np.ndarray, min_displacement: float, sample_rate_hz: int) -> bool:
+    """Find a clear rise over 150–600 ms, even if the wrist returns to its start."""
+    if min_displacement == 0 or len(sequence) < 3:
+        return False
+    # Smooth out isolated landmark spikes before comparing positions.
+    triplets = np.lib.stride_tricks.sliding_window_view(sequence[:, -2:], 3, axis=0)
+    wrist = np.median(triplets, axis=-1)
+    min_steps = max(1, math.ceil(0.150 * sample_rate_hz))
+    max_steps = min(len(wrist) - 1, math.floor(0.600 * sample_rate_hz))
+    for gap in range(min_steps, max_steps + 1):
+        dx, dy = (wrist[gap:] - wrist[:-gap]).T
+        rise = -dy  # Screen y increases downward.
+        if np.any((rise >= min_displacement) & (rise >= np.abs(dx))):
+            return True
+    return False
+
+
 class SequenceBuffer:
     """Sample an observed trajectory onto a fixed grid without future frames.
 

@@ -9,8 +9,9 @@ from .labels import CLASS_NAMES, Gesture
 
 
 class GestureLSTM(nn.Module):
-    def __init__(self, feature_dim, hidden_size, num_layers, num_classes):
+    def __init__(self, feature_dim, hidden_size, num_layers, num_classes, relative_wrist=False):
         super().__init__()
+        self.relative_wrist = relative_wrist
         self.lstm = nn.LSTM(
             input_size=feature_dim,
             hidden_size=hidden_size,
@@ -20,6 +21,9 @@ class GestureLSTM(nn.Module):
         self.classifier = nn.Linear(hidden_size, num_classes)
 
     def forward(self, features):
+        if self.relative_wrist:
+            wrist_motion = features[:, :, 42:] - features[:, :1, 42:]
+            features = torch.cat((features[:, :, :42], wrist_motion), dim=2)
         sequence, _ = self.lstm(features)
         return self.classifier(sequence[:, -1, :])
 
@@ -32,12 +36,25 @@ def load_gesture_model(config: ProjectConfig) -> tuple[GestureLSTM, int]:
     if not isinstance(checkpoint, dict):
         raise ValueError("Checkpoint must contain a dictionary of weights and metadata.")
 
+    if checkpoint.get("dataset_source", "legacy") != config.dataset_source:
+        raise ValueError("Checkpoint dataset_source differs from the selected configuration.")
+    if config.dataset_source == "ipn_hands":
+        from .ipn_sources import checksum
+        from .ipn_hands import PROTOCOL_VERSION
+
+        if (checkpoint.get("data_protocol") != PROTOCOL_VERSION
+                or checkpoint.get("landmark_source", "ground_truth") != config.landmark_source
+                or checkpoint.get("manifest_sha256") != checksum(config.processed_dir / "manifest.json")):
+            raise ValueError("Checkpoint does not match the prepared IPN dataset manifest.")
+
     model_settings = {
         "feature_dim": config.feature_dim,
         "hidden_size": config.hidden_size,
         "num_layers": config.num_layers,
         "num_classes": config.num_classes,
     }
+    if config.relative_wrist:
+        model_settings["relative_wrist"] = True
     expected = {
         "model_settings": model_settings,
         "class_names": list(CLASS_NAMES),

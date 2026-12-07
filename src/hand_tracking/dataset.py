@@ -9,7 +9,6 @@ import re
 from uuid import uuid4
 from zipfile import BadZipFile
 
-import cv2
 import numpy as np
 
 from .config import ProjectConfig
@@ -41,7 +40,7 @@ def _contract(config: ProjectConfig) -> dict:
 
 
 def _read_manifest(config: ProjectConfig) -> list[dict]:
-    path = config.project_root / "data/manifest.csv"
+    path = config.legacy_data_dir / "manifest.csv"
     if not path.exists():
         return []
     with path.open(newline="", encoding="utf-8-sig") as stream:
@@ -64,6 +63,17 @@ def _read_manifest(config: ProjectConfig) -> list[dict]:
         if previous_split != row["split"]:
             raise DatasetError(f"Session {row['session_id']} occurs in multiple splits.")
     return rows
+
+
+def legacy_recording_path(config: ProjectConfig, reference: str) -> Path:
+    """Resolve a stored legacy path while retaining its original provenance."""
+    path = Path(reference)
+    if path.is_absolute() and not path.is_relative_to(config.project_root):
+        return path
+    relative = path.relative_to(config.project_root) if path.is_absolute() else path
+    if relative.parts[:2] in (("data", "raw"), ("data", "processed")):
+        return config.legacy_data_dir.joinpath(*relative.parts[1:])
+    return config.project_root / relative
 
 
 def _validate_arrays(features, times, xy, sample_times, config):
@@ -89,8 +99,8 @@ class DatasetStore:
         if split not in SPLITS:
             raise DatasetError("split must be train, validation or test.")
         self.config, self.session_id, self.split = config, session_id, split
-        self.manifest = config.project_root / "data/manifest.csv"
-        session_path = config.project_root / "data/sessions" / f"{session_id}.json"
+        self.manifest = config.legacy_data_dir / "manifest.csv"
+        session_path = self.manifest.parent / "sessions" / f"{session_id}.json"
         contract = {**_contract(config), "session_id": session_id, "split": split}
         for row in _read_manifest(config):
             if row["session_id"] == session_id and row["split"] != split:
@@ -112,6 +122,8 @@ class DatasetStore:
         return counts
 
     def save(self, clip: RecordedClip, label: Gesture) -> dict:
+        import cv2
+
         label = Gesture(label)
         _validate_arrays(clip.features, clip.frame_timestamps_ms, clip.landmarks_xy,
                          clip.sample_timestamps_ms, self.config)
@@ -188,6 +200,10 @@ class DatasetStore:
 
 def load_split(config: ProjectConfig, split: str):
     """Load verified numeric samples; no webcam, pickle or implicit train/test shuffle."""
+    if config.dataset_source == "ipn_hands":
+        from .ipn_hands import load_ipn_split
+
+        return load_ipn_split(config, split)
     if split not in SPLITS:
         raise DatasetError("Unknown split.")
     rows = [row for row in _read_manifest(config) if row["split"] == split]
@@ -195,9 +211,9 @@ def load_split(config: ProjectConfig, split: str):
         raise DatasetError(f"No clips for split '{split}'. Collect labelled data first.")
     inputs, targets = [], []
     for row in rows:
-        path = config.project_root / row["processed_path"]
+        path = legacy_recording_path(config, row["processed_path"])
         try:
-            if not (config.project_root / row["raw_path"]).is_file():
+            if not legacy_recording_path(config, row["raw_path"]).is_file():
                 raise DatasetError(f"Original video is missing for {row['clip_id']}.")
             with path.open("rb") as source, np.load(source, allow_pickle=False) as archive:
                 for name, expected in _contract(config).items():
@@ -217,3 +233,20 @@ def load_split(config: ProjectConfig, split: str):
         except (OSError, KeyError, ValueError, BadZipFile, EOFError) as error:
             raise DatasetError(f"Cannot load {path}: {error}") from error
     return np.stack(inputs), np.asarray(targets, dtype=np.int64), rows
+
+
+def select_samples(features, labels, rows, clip_ids):
+    """Keep an explicit set of clip IDs while retaining manifest order."""
+    requested = set(clip_ids)
+    if not requested:
+        raise ValueError("Sample ID selection must be non-empty.")
+    identifiers = [row.get("clip_id") for row in rows]
+    if any(not isinstance(value, str) or not value for value in identifiers):
+        raise ValueError("Dataset rows must contain non-empty clip IDs.")
+    if len(set(identifiers)) != len(identifiers):
+        raise ValueError("Dataset rows contain duplicate clip IDs.")
+    missing = requested - set(identifiers)
+    if missing:
+        raise ValueError(f"Requested sample IDs are not available: {sorted(missing)[:3]}.")
+    indices = [index for index, identifier in enumerate(identifiers) if identifier in requested]
+    return (features[indices], labels[indices], [rows[index] for index in indices])

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python chuẩn, CSV/Path, unittest; dùng lại hợp đồng manifest hiện có.
 
-**Spec:** Câu hỏi người dùng về xóa nhãn thu lỗi và docs/COLLECTION.md. Chỉ tạo công cụ; chưa được chỉ định nhãn/phiên nào cần xóa thực tế.
+**Spec:** Câu hỏi người dùng về xóa nhãn thu lỗi và docs/data/COLLECTION.md. Chỉ tạo công cụ; chưa được chỉ định nhãn/phiên nào cần xóa thực tế.
 
 ## Global Constraints
 

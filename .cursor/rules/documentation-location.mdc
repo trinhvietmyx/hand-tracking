@@ -1,0 +1,10 @@
+---
+description: Store new project Markdown documentation under docs/
+alwaysApply: true
+---
+
+# Vị trí tài liệu
+
+- Lưu tài liệu Markdown mới trong `docs/`. Chọn nhóm phù hợp trong mục lục `docs/README.md`.
+- Cập nhật mục lục và các liên kết nội bộ khi thêm hoặc di chuyển tài liệu.
+- Dùng `README.md` hiện có ở gốc để giới thiệu dự án và làm mô tả gói Python.

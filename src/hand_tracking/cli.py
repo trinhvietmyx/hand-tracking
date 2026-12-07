@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import replace
 from importlib import metadata
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -27,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("check", help="Check configuration and resource paths; no hardware access.")
     preview = commands.add_parser("preview", help="Preview one hand, 44 features and the time buffer; no OS control.")
     run = commands.add_parser("run", help="Recognize gestures from the webcam.")
+    run.add_argument(
+        "--evaluation-log", type=Path,
+        help="Create an append-only JSONL telemetry log for a real-time evaluation session.",
+    )
     for camera_command in (preview, run):
         camera_command.add_argument("--headless", action="store_true")
         camera_command.add_argument("--max-frames", type=int)
@@ -52,7 +57,18 @@ def main(argv: list[str] | None = None) -> int:
     restore.add_argument("--apply", action="store_true", help="Apply restoration; default is a read-only preview.")
     train = commands.add_parser("train", help="Train the gesture LSTM.")
     train.add_argument("--epochs", type=int, default=30)
+    train.add_argument("--batch-size", type=int, default=64)
+    train.add_argument("--seed", type=int, default=42)
+    train.add_argument("--threads", type=int, default=2)
+    train.add_argument("--patience", type=int, default=5)
+    train.add_argument("--min-delta", type=float, default=1e-4)
     commands.add_parser("evaluate", help="Evaluate the trained model on held-out test clips.")
+    download = commands.add_parser("ipn-download", help="Download checksum-pinned official IPN HandS annotations and landmarks.")
+    download.add_argument("--include-mphands", action="store_true",
+                          help="Also download the official MediaPipe Hands predictions archive (375 MB).")
+    prepare = commands.add_parser("ipn-prepare", help="Prepare subject-disjoint causal IPN HandS windows.")
+    prepare.add_argument("--validation-subjects", type=int, default=7)
+    prepare.add_argument("--seed", type=int, default=42)
     pending = {
         "extract": "features.py and dataset.py",
     }
@@ -65,13 +81,43 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 2
 
+    if arguments.command in ("ipn-download", "ipn-prepare"):
+        try:
+            if config.dataset_source != "ipn_hands":
+                raise ValueError("Select --config configs/ipn_hands.json.")
+            if arguments.command == "ipn-download":
+                from .ipn_sources import download_sources
+
+                summary = download_sources(config.raw_dir,
+                                           include_mediapipe=arguments.include_mphands)
+            else:
+                from .ipn_hands import prepare_dataset
+
+                summary = prepare_dataset(config, validation_subjects=arguments.validation_subjects,
+                                          seed=arguments.seed)
+        except (OSError, RuntimeError, ValueError) as error:
+            print(f"IPN HandS error: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(summary, indent=2))
+        return 0
+
+    if (config.dataset_source == "ipn_hands"
+            and arguments.command in ("collect", "dataset-remove", "dataset-restore")):
+        print("Manual collection tools require --config configs/legacy.json.", file=sys.stderr)
+        return 2
+
     if arguments.command == "train":
-        if arguments.epochs < 1:
-            parser.error("--epochs must be positive")
+        for option in ("epochs", "batch_size", "threads", "patience"):
+            if getattr(arguments, option) < 1:
+                parser.error(f"--{option.replace('_', '-')} must be positive")
+        if not math.isfinite(arguments.min_delta) or arguments.min_delta < 0:
+            parser.error("--min-delta must be finite and non-negative")
 
         from .training import train_model
 
-        train_model(config, epochs=arguments.epochs)
+        train_model(config, epochs=arguments.epochs, batch_size=arguments.batch_size,
+                    seed=arguments.seed, threads=arguments.threads, patience=arguments.patience,
+                    min_delta=arguments.min_delta)
         return 0
 
     if arguments.command == "evaluate":
@@ -97,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
             if arguments.camera_index < 0:
                 parser.error("--camera-index must be non-negative")
             config = replace(config, camera_index=arguments.camera_index)
+        evaluation_log = getattr(arguments, "evaluation_log", None)
+        if evaluation_log is not None and evaluation_log.exists():
+            print(f"Evaluation log already exists: {evaluation_log}", file=sys.stderr)
+            return 2
         try:
             from .app import run_preview
 
@@ -105,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
                 headless=arguments.headless,
                 max_frames=arguments.max_frames,
                 predict=arguments.command == "run",
+                evaluation_log=evaluation_log,
             )
         except ImportError as error:
             print(
@@ -167,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.command != "check":
         print(
             f"'{arguments.command}' is not implemented in this foundation. "
-            f"Implement src/hand_tracking/{pending[arguments.command]}; see docs/ROADMAP.md.",
+            f"Implement src/hand_tracking/{pending[arguments.command]}; see docs/project/ROADMAP.md.",
             file=sys.stderr,
         )
         return 2
@@ -183,8 +234,10 @@ def main(argv: list[str] | None = None) -> int:
         except metadata.PackageNotFoundError:
             dependencies[package] = None
     report = {
-        "status": "foundation_ready",
-        "application_implemented": False,
+        "status": "ready",
+        "dataset_source": config.dataset_source,
+        "landmark_source": config.landmark_source,
+        "application_implemented": True,
         "preview_implemented": True,
         "collection_implemented": True,
         "project_root": str(config.project_root),

@@ -1,12 +1,15 @@
 """Check real CLI boundaries: paths, incompatible config and pending commands."""
 
 import json
+from contextlib import redirect_stdout
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +23,7 @@ class CliTests(unittest.TestCase):
         self.config_path = self.root / "configs" / "default.json"
         self.config_path.parent.mkdir(parents=True)
         self.values = json.loads(
-            (PROJECT_ROOT / "configs" / "default.json").read_text(encoding="utf-8")
+            (PROJECT_ROOT / "configs" / "legacy.json").read_text(encoding="utf-8")
         )
         self.cwd = Path(self.temp.name) / "another-directory"
         self.cwd.mkdir()
@@ -45,7 +48,7 @@ class CliTests(unittest.TestCase):
         result = self.call_cli()
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(Path(report["paths"]["raw_dir"]), self.root / "data" / "raw")
+        self.assertEqual(Path(report["paths"]["raw_dir"]), self.root / "data" / "legacy" / "raw")
         self.assertFalse(report["control_enabled"])
         self.assertFalse(report["resources"]["checkpoint"]["exists"])
 
@@ -90,6 +93,34 @@ class CliTests(unittest.TestCase):
         result = self.call_cli("preview", extra_args=("--headless",))
         self.assertEqual(result.returncode, 2)
         self.assertIn("--max-frames", result.stderr)
+
+    def test_run_refuses_to_reuse_an_existing_evaluation_log_before_loading_model(self):
+        log_path = Path(self.temp.name) / "prior-session.jsonl"
+        log_path.write_text("preserve this session\n", encoding="utf-8")
+
+        result = self.call_cli(
+            command="run",
+            extra_args=("--evaluation-log", str(log_path)),
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("already exists", result.stderr)
+        self.assertEqual(log_path.read_text(encoding="utf-8"), "preserve this session\n")
+
+    def test_run_forwards_new_evaluation_log_path_to_preview(self):
+        from hand_tracking.cli import main
+
+        self.config_path.write_text(json.dumps(self.values), encoding="utf-8")
+        log_path = Path(self.temp.name) / "new-session.jsonl"
+        with patch("hand_tracking.app.run_preview", return_value={"frames": 0}) as run_preview:
+            with redirect_stdout(io.StringIO()):
+                result = main([
+                    "--config", str(self.config_path), "run",
+                    "--evaluation-log", str(log_path),
+                ])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(run_preview.call_args.kwargs["evaluation_log"], log_path)
 
     def test_preview_reports_missing_landmarker_model(self):
         result = self.call_cli("preview", extra_args=("--headless", "--max-frames", "1"))
