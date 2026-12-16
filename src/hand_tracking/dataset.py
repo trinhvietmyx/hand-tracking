@@ -52,7 +52,7 @@ def _read_manifest(config: ProjectConfig) -> list[dict]:
     for row in rows:
         try:
             label = Gesture(int(row["label_id"]))
-            valid = (row["split"] in SPLITS and row["label"] == label.name
+            valid = (row["split"] in SPLITS and row["label"] == label.name and label.name in CLASS_NAMES
                      and all(row.get(field) for field in MANIFEST_FIELDS))
         except (ValueError, TypeError):
             valid = False
@@ -125,6 +125,8 @@ class DatasetStore:
         import cv2
 
         label = Gesture(label)
+        if label.name not in CLASS_NAMES:
+            raise DatasetError("Legacy recordings only support the original five classes.")
         _validate_arrays(clip.features, clip.frame_timestamps_ms, clip.landmarks_xy,
                          clip.sample_timestamps_ms, self.config)
         if not clip.frames or len(clip.frames) != len(clip.frame_timestamps_ms):

@@ -5,6 +5,8 @@ import math
 
 import numpy as np
 
+from .labels import Gesture, ZOOM_GESTURES
+
 FEATURE_VERSION = "xy_palm_v1"
 
 
@@ -46,45 +48,154 @@ def wrist_moving_right(sequence: np.ndarray, min_displacement: float) -> bool:
     """Check for sustained rightward wrist displacement in screen coordinates."""
     if min_displacement == 0:
         return False
-    wrist = sequence[:, -2:]
+    return _wrist_moving_horizontally(sequence[:, -2:], min_displacement, direction=1)
+
+
+def _wrist_moving_horizontally(wrist: np.ndarray, min_displacement: float, *, direction: int) -> bool:
     edge = max(1, len(wrist) // 4)
     dx, dy = np.median(wrist[-edge:], axis=0) - np.median(wrist[:edge], axis=0)
+    along = direction * dx
     horizontal_path = np.abs(np.diff(wrist[:, 0])).sum()
     # Require horizontal dominance and reject a largely back-and-forth path.
-    return bool(dx >= min_displacement and dx >= 1.5 * abs(dy) and dx >= 0.5 * horizontal_path)
+    return bool(along >= min_displacement and along >= 1.5 * abs(dy) and along >= 0.5 * horizontal_path)
 
 
-def wrist_moving_up(sequence: np.ndarray, min_displacement: float, sample_rate_hz: int) -> bool:
-    """Find a clear rise over 150–600 ms, even if the wrist returns to its start."""
-    if min_displacement == 0 or len(sequence) < 3:
+def clear_horizontal_wrist_motion(
+    sequence: np.ndarray, gesture: Gesture, sample_rate_hz: int, min_displacement: float | None,
+) -> bool:
+    """Look for a directed horizontal wrist stroke in the latest 350 ms."""
+    if min_displacement is None or gesture not in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
         return False
+    wrist = sequence[-(math.floor(0.350 * sample_rate_hz) + 1):, -2:]
+    if len(wrist) < 4:
+        return False
+    return _wrist_moving_horizontally(
+        wrist, min_displacement, direction=-1 if gesture == Gesture.SWIPE_LEFT else 1,
+    )
+
+
+def wrist_up_motion(
+    sequence: np.ndarray, min_displacement: float, sample_rate_hz: int, *, check_steady: bool = False,
+) -> tuple[bool, bool]:
+    """Return upward motion and evidence of a stronger, recent wrist rise."""
+    if min_displacement == 0 or len(sequence) < 3:
+        return False, False
     # Smooth out isolated landmark spikes before comparing positions.
     triplets = np.lib.stride_tricks.sliding_window_view(sequence[:, -2:], 3, axis=0)
     wrist = np.median(triplets, axis=-1)
     min_steps = max(1, math.ceil(0.150 * sample_rate_hz))
     max_steps = min(len(wrist) - 1, math.floor(0.600 * sample_rate_hz))
+    upward = False
+    if check_steady:
+        vertical_path = np.r_[0.0, np.cumsum(np.abs(np.diff(wrist[:, 1])))]
+        recent_start = len(wrist) - 1 - math.floor(0.350 * sample_rate_hz)
     for gap in range(min_steps, max_steps + 1):
         dx, dy = (wrist[gap:] - wrist[:-gap]).T
         rise = -dy  # Screen y increases downward.
-        if np.any((rise >= min_displacement) & (rise >= np.abs(dx))):
-            return True
-    return False
+        moves_up = (rise >= min_displacement) & (rise >= np.abs(dx))
+        if check_steady:
+            travel = vertical_path[gap:] - vertical_path[:-gap]
+            recent = slice(max(0, recent_start - gap), None)
+            # Back-and-forth shaking can have a large range with little net rise.
+            strong = moves_up & (rise >= 0.07) & (rise >= 0.75 * travel)
+            if np.any(strong[recent]):
+                return True, True
+            moves_up &= rise >= 0.60 * travel
+        if np.any(moves_up):
+            upward = True
+            if not check_steady:
+                break
+    return upward, False
+
+
+def _zoom_finger_distances(sequence: np.ndarray) -> np.ndarray:
+    points = sequence[:, :42].reshape(-1, 21, 2)
+    return np.linalg.norm(points[:, [8, 12]] - points[:, 4:5], axis=2).mean(axis=1)
+
+
+def zoom_aperture_gesture(sequence: np.ndarray, sample_rate_hz: int) -> Gesture | None:
+    """Classify a recent thumb–index opening or pinch with little wrist movement."""
+    count = math.floor(0.450 * sample_rate_hz) + 1
+    if count < 5 or len(sequence) < count:
+        return None
+    recent = sequence[-count:]
+    if np.linalg.norm(np.ptp(recent[:, -2:], axis=0)) > 0.06:
+        return None
+    points = recent[:, :42].reshape(-1, 21, 2)
+    aperture = np.linalg.norm(points[:, 8] - points[:, 4], axis=1)
+    edge = max(2, math.ceil(0.100 * sample_rate_hz))
+    start, end = np.median(aperture[:edge]), np.median(aperture[-edge:])
+    change = end - start
+    if abs(change) < max(0.55, 0.65 * np.abs(np.diff(aperture)).sum()):
+        return None
+    if start <= 0.65 and end >= 0.95:
+        return Gesture.ZOOM_IN
+    if start >= 0.95 and end <= 0.65:
+        return Gesture.ZOOM_OUT
+    return None
+
+
+def zoom_fingers_still(sequence: np.ndarray, sample_rate_hz: int) -> bool:
+    """Check for a brief hold at any hand aperture, independently of the predicted class."""
+    recent = sequence[-(math.ceil(0.150 * sample_rate_hz) + 1):]
+    return len(recent) >= 4 and float(np.ptp(_zoom_finger_distances(recent))) <= 0.12
+
+
+def zoom_finger_motion(sequence: np.ndarray, *, spreading: bool) -> tuple[bool, bool]:
+    """Return directional finger motion and stronger evidence of a steady spread."""
+    if len(sequence) < 4:
+        return False, False
+    distances = _zoom_finger_distances(sequence)
+    edge = max(1, len(distances) // 4)
+    change = float(np.median(distances[-edge:]) - np.median(distances[:edge]))
+    motion = (change if spreading else -change) >= 0.25
+    if not spreading or not motion:
+        return motion, False
+
+    # A steady spread makes net progress through the window with little backtracking.
+    distance_travel = float(np.abs(np.diff(distances)).sum())
+    wrist_span = float(np.linalg.norm(np.ptp(sequence[:, -2:], axis=0)))
+    return motion, change >= 0.65 * distance_travel and wrist_span <= 0.15
+
+
+def has_recent_gesture_motion(sequence: np.ndarray, gesture: Gesture, sample_rate_hz: int) -> bool:
+    """Look for motion in the latest 350 ms of a potential gesture switch."""
+    recent = sequence[-(math.floor(0.350 * sample_rate_hz) + 1):]
+    if len(recent) < 4 or gesture == Gesture.BACKGROUND:
+        return False
+    if gesture in ZOOM_GESTURES:
+        motion, _ = zoom_finger_motion(recent, spreading=gesture == Gesture.ZOOM_IN)
+        return motion
+
+    wrist = recent[:, -2:]
+    dx, dy = np.median(wrist[-2:], axis=0) - np.median(wrist[:2], axis=0)
+    along, across = {
+        Gesture.SWIPE_LEFT: (-dx, dy), Gesture.SWIPE_RIGHT: (dx, dy),
+        Gesture.SWIPE_UP: (-dy, dx), Gesture.SWIPE_DOWN: (dy, dx),
+    }[gesture]
+    return bool(along >= 0.025 and along >= 1.5 * abs(across))
 
 
 class SequenceBuffer:
     """Sample an observed trajectory onto a fixed grid without future frames.
 
     push returns [length,44] only when a new grid sample completes/updates a
-    full sequence. No hand, invalid data or a long tracking gap clears history.
-    Short gaps are interpolated only once both endpoints have been received.
+    full sequence. Short gaps are interpolated once both endpoints arrive.
+    Only consecutive valid observations can use the extra time for a late frame.
     """
 
-    def __init__(self, length: int = 30, sample_rate_hz: int = 20, max_gap_ms: int = 100):
+    def __init__(
+        self, length: int = 30, sample_rate_hz: int = 20, max_gap_ms: int = 100,
+        *, valid_frame_gap_grace_ms: int = 0,
+    ):
         if length < 1 or sample_rate_hz <= 0 or max_gap_ms <= 0:
             raise ValueError("Length, sample rate and maximum gap must be positive.")
+        if valid_frame_gap_grace_ms < 0:
+            raise ValueError("Valid-frame gap grace must be non-negative.")
         self.length = length
         self._step_ms = 1000.0 / sample_rate_hz
         self._max_gap_ms = max_gap_ms
+        self._valid_frame_gap_grace_ms = valid_frame_gap_grace_ms
         self._samples = deque(maxlen=length)
         self.reset()
 
@@ -97,6 +208,14 @@ class SequenceBuffer:
         self._previous_time = None
         self._previous_vector = None
         self._next_time = None
+        self._missed_observation = False
+
+    def bridge_missing(self, timestamp_ms: int | float) -> None:
+        """Keep samples across a brief absence; emit only on a new observation."""
+        if self._previous_time is None or timestamp_ms - self._previous_time > self._max_gap_ms + 1e-7:
+            self.reset()
+        else:
+            self._missed_observation = True
 
     def push(self, timestamp_ms: int | float, features) -> np.ndarray | None:
         if features is None:
@@ -112,7 +231,10 @@ class SequenceBuffer:
             if gap <= 0:
                 self.reset()
                 raise ValueError("Timestamps must be strictly increasing.")
-            if gap > self._max_gap_ms:
+            max_gap_ms = self._max_gap_ms
+            if not self._missed_observation:
+                max_gap_ms += self._valid_frame_gap_grace_ms
+            if gap > max_gap_ms + 1e-7:
                 self.reset()
 
         added = False
@@ -129,6 +251,7 @@ class SequenceBuffer:
                 added = True
         self._previous_time = timestamp_ms
         self._previous_vector = vector.copy()
+        self._missed_observation = False
         if added and self.size == self.length:
             return np.stack(self._samples)
         return None

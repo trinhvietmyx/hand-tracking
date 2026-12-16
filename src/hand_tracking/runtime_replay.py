@@ -13,14 +13,16 @@ from zipfile import ZipFile
 
 from .control import GestureGate
 from .dataset import load_split
-from .features import SequenceBuffer, wrist_is_stationary, wrist_moving_right, wrist_moving_up
-from .ipn_hands import SOURCE_FPS, _segments, action_label, frame_features, read_manifest
+from .features import (
+    clear_horizontal_wrist_motion, has_recent_gesture_motion, wrist_is_stationary, wrist_moving_right,
+    wrist_up_motion, zoom_aperture_gesture, zoom_finger_motion, zoom_fingers_still,
+)
+from .ipn_hands import SOURCE_FPS, _segments, action_label, read_manifest, stream_windows
 from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verify_sources
-from .labels import CLASS_NAMES, Gesture
+from .labels import CLASS_NAMES, Gesture, ZOOM_GESTURES
 from .model import load_gesture_model
 
 
-ACTION_NAMES = tuple(name for name in CLASS_NAMES if name != "BACKGROUND")
 DEFAULT_THRESHOLDS = (0.80, 0.85, 0.90, 0.95, 0.98)
 EVENT_MATCH_GRACE_MS = 500.0
 
@@ -35,10 +37,10 @@ def _percentiles(values: list[float]) -> dict:
     }
 
 
-def always_background_metrics(targets: Iterable[int]) -> dict:
+def always_background_metrics(targets: Iterable[int], *, class_names=CLASS_NAMES) -> dict:
     """Score the trivial BACKGROUND-only classifier on the same validation rows."""
     targets = np.asarray(list(targets), dtype=np.int64)
-    class_count = len(CLASS_NAMES)
+    class_count = len(class_names)
     if (targets.ndim != 1 or not len(targets)
             or np.any(targets < 0) or np.any(targets >= class_count)):
         raise ValueError("targets must be a non-empty vector of valid class IDs")
@@ -60,7 +62,7 @@ def always_background_metrics(targets: Iterable[int]) -> dict:
     return {
         "classifier": "always_BACKGROUND",
         "samples": int(len(targets)),
-        "support": {name: int(support[index]) for index, name in enumerate(CLASS_NAMES)},
+        "support": {name: int(support[index]) for index, name in enumerate(class_names)},
         "accuracy": float(confusion.trace() / len(targets)),
         "macro_precision": float(precision.mean()),
         "macro_recall": float(recall.mean()),
@@ -72,7 +74,7 @@ def always_background_metrics(targets: Iterable[int]) -> dict:
 
 def score_events(events: Iterable[dict], confirmations: Iterable[dict],
                  background_duration_ms_by_video: dict[str, float], *,
-                 match_grace_ms: float = EVENT_MATCH_GRACE_MS) -> dict:
+                 match_grace_ms: float = EVENT_MATCH_GRACE_MS, class_names=CLASS_NAMES) -> dict:
     """Match gate confirmations to annotated gestures and summarize errors.
 
     A direction is a detected event when a matching confirmation falls from
@@ -81,17 +83,18 @@ def score_events(events: Iterable[dict], confirmations: Iterable[dict],
     """
     if not isfinite(match_grace_ms) or match_grace_ms < 0:
         raise ValueError("match_grace_ms must be finite and non-negative")
+    action_names = tuple(name for name in class_names if name != "BACKGROUND")
     events = list(events)
     confirmations = sorted(confirmations, key=lambda row: (row["video_id"], row["timestamp_ms"]))
     by_video = {}
     for event in events:
-        if event["label"] not in ACTION_NAMES:
+        if event["label"] not in action_names:
             raise ValueError(f"Not an action label: {event['label']}")
         if event["end_ms"] < event["start_ms"]:
             raise ValueError("Event end must not precede its start")
         by_video.setdefault(event["video_id"], []).append(event)
 
-    matched_event_ids = set()
+    matched_at = {}
     latencies = []
     delays_after_end = []
     early_count = 0
@@ -101,7 +104,7 @@ def score_events(events: Iterable[dict], confirmations: Iterable[dict],
     for confirmation in confirmations:
         timestamp = float(confirmation["timestamp_ms"])
         gesture = confirmation["gesture"]
-        if gesture not in ACTION_NAMES:
+        if gesture not in action_names:
             raise ValueError(f"Not an action confirmation: {gesture}")
         candidates = [
             event for event in by_video.get(confirmation["video_id"], ())
@@ -110,7 +113,7 @@ def score_events(events: Iterable[dict], confirmations: Iterable[dict],
         ]
         current = [event for event in candidates if timestamp <= event["end_ms"]]
         exact = [event for event in candidates if event["label"] == gesture]
-        unmatched_exact = [event for event in exact if event["event_id"] not in matched_event_ids]
+        unmatched_exact = [event for event in exact if event["event_id"] not in matched_at]
 
         if unmatched_exact:
             event = min(unmatched_exact, key=lambda item: (
@@ -118,26 +121,28 @@ def score_events(events: Iterable[dict], confirmations: Iterable[dict],
                 max(0.0, item["start_ms"] - timestamp),
                 abs(timestamp - item["end_ms"]),
             ))
-            matched_event_ids.add(event["event_id"])
+            matched_at[event["event_id"]] = timestamp
             latency = timestamp - float(event["end_ms"])
             latencies.append(latency)
             delays_after_end.append(max(0.0, latency))
             early_count += int(latency < 0)
+        elif any(event["label"] == gesture for event in current):
+            duplicates += 1
         elif current:
             wrong_direction += 1
         elif exact:
             duplicates += 1
-        elif confirmation.get("actual_label", "BACKGROUND") in ACTION_NAMES:
+        elif confirmation.get("actual_label", "BACKGROUND") in action_names:
             wrong_direction += 1
         else:
             background_false += 1
 
-    detected = len(matched_event_ids)
+    detected = len(matched_at)
     per_gesture = {}
-    for label in ACTION_NAMES:
+    for label in action_names:
         label_events = [event for event in events if event["label"] == label]
         count = len(label_events)
-        label_detected = sum(event["event_id"] in matched_event_ids for event in label_events)
+        label_detected = sum(event["event_id"] in matched_at for event in label_events)
         per_gesture[label] = {
             "events": count,
             "detected": label_detected,
@@ -147,6 +152,9 @@ def score_events(events: Iterable[dict], confirmations: Iterable[dict],
     recalls = [row["recall"] for row in per_gesture.values() if row["recall"] is not None]
     background_ms = float(sum(background_duration_ms_by_video.values()))
     background_minutes = background_ms / 60_000
+    transitions = [event for event in events if "previous_adjacent_event_id" in event]
+    both_detected = sum(matched_at.get(event["previous_adjacent_event_id"], float("inf"))
+                        < matched_at.get(event["event_id"], float("-inf")) for event in transitions)
     return {
         "gesture_events": len(events),
         "detected_events": detected,
@@ -154,6 +162,11 @@ def score_events(events: Iterable[dict], confirmations: Iterable[dict],
         "event_recall": detected / len(events) if events else None,
         "event_macro_recall": fmean(recalls) if recalls else None,
         "per_gesture": per_gesture,
+        "adjacent_distinct_gestures": {
+            "pairs": len(transitions),
+            "second_detected": sum(event["event_id"] in matched_at for event in transitions),
+            "both_detected_in_order": both_detected,
+        },
         "confirmation_count": len(confirmations),
         "wrong_direction_confirmations": wrong_direction,
         "duplicate_confirmations": duplicates,
@@ -208,20 +221,33 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
     confirmations = []
     for step in stream:
         timestamp_ms = step["timestamp_ms"]
+        if "no_hand" in step:
+            gate.observe_hand_presence(timestamp_ms, no_hand=step["no_hand"])
+            continue
         if step.get("reset"):
             gate.update(None, 0.0, timestamp_ms)
             continue
+        aperture_zoom = step.get("aperture_zoom")
         confirmed = gate.update(
             Gesture[step["prediction"]], float(step["confidence"]), timestamp_ms,
             stationary_wrist=step.get("stationary_wrist", False),
             rightward_motion=step.get("rightward_motion", False),
             upward_motion=step.get("upward_motion", False),
+            strong_upward_motion=step.get("strong_upward_motion", False),
+            zoom_motion=step.get("zoom_motion", False),
+            steady_finger_spread=step.get("steady_finger_spread", False),
+            recent_gesture_motion=step.get("recent_gesture_motion", False),
+            zoom_fingers_still=step.get("zoom_fingers_still"),
+            aperture_zoom=Gesture[aperture_zoom] if aperture_zoom is not None else None,
+            clear_horizontal_motion=step.get("clear_horizontal_motion", False),
         )
         if confirmed is not None:
             confirmations.append({
                 "timestamp_ms": timestamp_ms,
                 "gesture": confirmed.name,
-                "confidence": float(step["confidence"]),
+                "confidence": None if gate.confirmed_from_aperture else float(step["confidence"]),
+                "source": "aperture" if gate.confirmed_from_aperture else "model",
+                "horizontal_after_up": gate.confirmed_horizontal_after_up,
                 "actual_label": step.get("actual_label", "BACKGROUND"),
             })
     return confirmations
@@ -231,40 +257,46 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
                landmarks: ZipFile, model, config) -> tuple[list[dict], list[dict], float, dict]:
     timeline = np.zeros(frame_count, dtype=np.int64)
     events, background_ms = [], 0.0
+    previous_action = None
     for segment_index, (source, start, end) in enumerate(segments):
-        gesture = action_label(source, mirror=config.mirror)
+        gesture = action_label(source, mirror=config.mirror, include_zoom=config.includes_zoom)
         timeline[start - 1:end] = int(gesture)
         if gesture == Gesture.BACKGROUND:
             background_ms += (end - start + 1) * 1000.0 / SOURCE_FPS
+            previous_action = None
         else:
-            events.append({"subject_id": subject, "video_id": video,
-                           "event_id": f"{video}:{segment_index}", "label": gesture.name,
-                           "start_ms": (start - 1) * 1000.0 / SOURCE_FPS,
-                           "end_ms": (end - 1) * 1000.0 / SOURCE_FPS})
+            event = {"subject_id": subject, "video_id": video,
+                     "event_id": f"{video}:{segment_index}", "label": gesture.name,
+                     "start_ms": (start - 1) * 1000.0 / SOURCE_FPS,
+                     "end_ms": (end - 1) * 1000.0 / SOURCE_FPS}
+            if previous_action is not None and previous_action["label"] != gesture.name:
+                event["previous_adjacent_event_id"] = previous_action["event_id"]
+            events.append(event)
+            previous_action = event
 
     member = f"landmarks_mp_hands/{video}.json"
     frames = json.loads(landmarks.read(member))
     if len(frames) != frame_count:
         raise ValueError(f"Landmark frame count differs for validation video {video}.")
-    active_hand = "Right" if video.split("_")[2] == "R" else "Left"
-    buffer = SequenceBuffer(config.sequence_length, config.sample_rate_hz)
     sequences, stream = [], []
-    reset_recorded = False
-    for frame_index in range(frame_count):
-        timestamp_ms = frame_index * 1000.0 / SOURCE_FPS
-        vector = frame_features(frames[f"{video}_{frame_index + 1:06d}.jpg"],
-                                active_hand, mirror=config.mirror)
-        sequence = buffer.push(timestamp_ms, vector)
-        if sequence is not None:
+    for endpoint, sequence in stream_windows(frames, video, frame_count, config):
+        timestamp_ms = (endpoint - 1) * 1000.0 / SOURCE_FPS
+        if sequence is None:
+            stream.append({"timestamp_ms": timestamp_ms, "reset": True})
+        else:
             stream.append({"timestamp_ms": timestamp_ms,
                            "sequence_index": len(sequences),
                            "stationary_wrist": wrist_is_stationary(sequence, config.stationary_wrist_threshold),
-                           "actual_label": Gesture(int(timeline[frame_index])).name})
+                           "actual_label": Gesture(int(timeline[endpoint - 1])).name})
             sequences.append(sequence)
-            reset_recorded = False
-        elif buffer.size < config.sequence_length and not reset_recorded:
-            stream.append({"timestamp_ms": timestamp_ms, "reset": True})
-            reset_recorded = True
+    if config.zoom_reacquire_ms is not None:
+        no_hand = False
+        for endpoint in range(1, frame_count + 1):
+            missing = frames[f"{video}_{endpoint:06d}.jpg"].get("hand_landmarks") == []
+            if missing != no_hand:
+                no_hand = missing
+                stream.append({"timestamp_ms": (endpoint - 1) * 1000.0 / SOURCE_FPS, "no_hand": no_hand})
+        stream.sort(key=lambda step: (step["timestamp_ms"], "no_hand" not in step))
     del frames
 
     labels, confidences = [], []
@@ -285,9 +317,29 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
             step["rightward_motion"] = wrist_moving_right(
                 sequences[index], config.right_motion_min_displacement
             )
-            step["upward_motion"] = label == Gesture.SWIPE_UP and wrist_moving_up(
-                sequences[index], config.up_motion_min_displacement, config.sample_rate_hz,
-            )
+            if label == Gesture.SWIPE_UP:
+                step["upward_motion"], step["strong_upward_motion"] = wrist_up_motion(
+                    sequences[index], config.up_motion_min_displacement, config.sample_rate_hz,
+                    check_steady=config.up_motion_confidence_threshold is not None,
+                )
+            if label in ZOOM_GESTURES:
+                step["zoom_motion"], step["steady_finger_spread"] = zoom_finger_motion(
+                    sequences[index], spreading=label == Gesture.ZOOM_IN,
+                )
+            if config.gesture_switch_stable_ms is not None:
+                step["recent_gesture_motion"] = has_recent_gesture_motion(
+                    sequences[index], label, config.sample_rate_hz,
+                )
+            if config.horizontal_after_up_min_displacement is not None:
+                step["clear_horizontal_motion"] = clear_horizontal_wrist_motion(
+                    sequences[index], label, config.sample_rate_hz, config.horizontal_after_up_min_displacement,
+                )
+            if config.zoom_rearm_hold_ms is not None:
+                step["zoom_fingers_still"] = zoom_fingers_still(sequences[index], config.sample_rate_hz)
+            if config.zoom_aperture_fallback and label == Gesture.BACKGROUND:
+                aperture_zoom = zoom_aperture_gesture(sequences[index], config.sample_rate_hz)
+                if aperture_zoom is not None:
+                    step["aperture_zoom"] = aperture_zoom.name
     return events, stream, background_ms, {
         "frames": frame_count,
         "valid_mp_hands_sequences": len(sequences),
@@ -311,7 +363,7 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
     checkpoint_hash = checksum(config.checkpoint_path)
     manifest_hash = checksum(config.processed_dir / "manifest.json")
     _, validation_targets, _ = load_split(config, "validation")
-    baseline = always_background_metrics(validation_targets)
+    baseline = always_background_metrics(validation_targets, class_names=config.class_names)
 
     with ZipFile(annotation_path) as annotations, ZipFile(landmark_path) as landmarks:
         frame_counts = {
@@ -350,7 +402,7 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
                     "subject_id": subject_by_video[video], "video_id": video,
                     **confirmation,
                 })
-        overall = score_events(all_events, confirmations, background_by_video)
+        overall = score_events(all_events, confirmations, background_by_video, class_names=config.class_names)
         subject_metrics = {}
         for subject_id in sorted({event["subject_id"] for event in all_events}):
             subject_events = [event for event in all_events if event["subject_id"] == subject_id]
@@ -360,7 +412,7 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
                 if subject_by_video[video] == subject_id
             }
             subject_metrics[subject_id] = score_events(
-                subject_events, subject_confirmations, subject_background
+                subject_events, subject_confirmations, subject_background, class_names=config.class_names,
             )
         recalls = [metric["event_macro_recall"] for metric in subject_metrics.values()
                    if metric["event_macro_recall"] is not None]
@@ -385,6 +437,7 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
                                         if row["split"] == "validation"}),
         "validation_videos": video_ids,
         "sequence_length": config.sequence_length,
+        "class_names": list(config.class_names),
         "sample_rate_hz": config.sample_rate_hz,
         "checkpoint_epoch": epoch,
         "checkpoint_sha256": checkpoint_hash,
@@ -393,15 +446,29 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
         "source_archives": {**source_provenance,
                             "IPN_HandS_landmarks_MPHands.zip": mp_provenance},
         "runtime_gate": {
+            "bridge_tracking_gap": config.bridge_tracking_gap,
+            "valid_frame_gap_grace_ms": config.valid_frame_gap_grace_ms,
             "stable_ms": config.stable_ms,
             "min_predictions": config.min_predictions,
             "cooldown_ms": config.cooldown_ms,
             "background_ms": config.background_ms,
+            "gesture_switch_stable_ms": config.gesture_switch_stable_ms,
+            "late_switch_motion_predictions": config.late_switch_motion_predictions,
+            "horizontal_after_up_min_displacement": config.horizontal_after_up_min_displacement,
             "stationary_wrist_threshold": config.stationary_wrist_threshold,
             "up_motion_min_displacement": config.up_motion_min_displacement,
+            "up_motion_confidence_threshold": config.up_motion_confidence_threshold,
             "right_motion_min_displacement": config.right_motion_min_displacement,
             "right_motion_confidence_threshold": config.right_motion_confidence_threshold,
             "right_motion_stable_ms": config.right_motion_stable_ms,
+            "zoom_in_motion_confidence_threshold": config.zoom_in_motion_confidence_threshold,
+            "zoom_in_recent_motion_confidence_threshold": config.zoom_in_recent_motion_confidence_threshold,
+            "zoom_out_recent_motion_confidence_threshold": config.zoom_out_recent_motion_confidence_threshold,
+            "zoom_out_rearmed_confidence_threshold": config.zoom_out_rearmed_confidence_threshold,
+            "zoom_out_confidence_ema_alpha": config.zoom_out_confidence_ema_alpha,
+            "zoom_rearm_hold_ms": config.zoom_rearm_hold_ms,
+            "zoom_reacquire_ms": config.zoom_reacquire_ms,
+            "zoom_aperture_fallback": config.zoom_aperture_fallback,
             "right_motion_release_ms": config.background_ms if config.right_motion_min_displacement > 0 else None,
             "event_match_grace_ms": EVENT_MATCH_GRACE_MS,
         },

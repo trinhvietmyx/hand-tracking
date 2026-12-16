@@ -1,5 +1,6 @@
-"""Prepare the official refined IPN HandS skeletons for the existing five-action LSTM."""
+"""Prepare official IPN HandS landmarks for the application gesture classes."""
 
+from bisect import bisect_left, bisect_right
 from collections import Counter
 import csv
 from datetime import datetime, timezone
@@ -13,13 +14,17 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from .features import FEATURE_VERSION, extract_features
+from .features import FEATURE_VERSION, SequenceBuffer, extract_features
 from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verify_sources
-from .labels import CLASS_NAMES, Gesture
+from .labels import Gesture
 
 PROTOCOL_VERSION = "ipn_hands_actions_causal_v1"
+ZOOM_PROTOCOL_VERSION = "ipn_hands_zoom_actions_causal_v1"
+STREAM_PROTOCOL_VERSION = "ipn_hands_zoom_stream_training_v1"
+CONTINUOUS_PROTOCOL_VERSION = "ipn_hands_zoom_continuous_training_v1"
 SOURCE_FPS = 30
 DIRECTION_IDS = {5, 6, 7, 8}
+ZOOM_LABELS = {12: Gesture.ZOOM_IN, 13: Gesture.ZOOM_OUT}
 EXPECTED_CODES = ["NOG", "P1F", "P2F", "C1F", "C2F", "TUP", "TDN", "TLT",
                   "TRT", "OP2", "2C1", "2C2", "ZIN", "ZOT", "GRB"]
 LANDMARK_ARCHIVES = {
@@ -52,9 +57,19 @@ def subject_splits(train, test, *, validation_subjects=7, seed=42) -> dict:
     }
 
 
-def action_label(source_id: int, *, mirror: bool) -> Gesture:
+def preparation_protocol(config) -> str:
+    if config.ipn_continuous_training:
+        return CONTINUOUS_PROTOCOL_VERSION
+    if config.ipn_stream_training:
+        return STREAM_PROTOCOL_VERSION
+    return ZOOM_PROTOCOL_VERSION if config.includes_zoom else PROTOCOL_VERSION
+
+
+def action_label(source_id: int, *, mirror: bool, include_zoom: bool = False) -> Gesture:
     if not 0 <= source_id < len(EXPECTED_CODES):
         raise ValueError("Unknown IPN HandS class ID.")
+    if include_zoom and source_id in ZOOM_LABELS:
+        return ZOOM_LABELS[source_id]
     horizontal = {7: Gesture.SWIPE_LEFT, 8: Gesture.SWIPE_RIGHT}
     if not mirror:
         horizontal = {7: Gesture.SWIPE_RIGHT, 8: Gesture.SWIPE_LEFT}
@@ -63,13 +78,15 @@ def action_label(source_id: int, *, mirror: bool) -> Gesture:
     )
 
 
-def ipn_display_names(*, mirror: bool) -> dict[Gesture, str]:
-    """Name the application's five outputs using the source annotations."""
-    direction_names = {5: "Throw up", 6: "Throw down", 7: "Throw left", 8: "Throw right"}
+def ipn_display_names(*, mirror: bool, include_zoom: bool = False) -> dict[Gesture, str]:
+    """Name the active application outputs using the source annotations."""
+    source_names = {5: "Throw up", 6: "Throw down", 7: "Throw left", 8: "Throw right"}
+    if include_zoom:
+        source_names.update({12: "Zoom in", 13: "Zoom out"})
     names = {Gesture.BACKGROUND: f"{EXPECTED_CODES[0]} - Non-gesture / other"}
     names.update({
-        action_label(source_id, mirror=mirror): f"{EXPECTED_CODES[source_id]} - {name}"
-        for source_id, name in direction_names.items()
+        action_label(source_id, mirror=mirror, include_zoom=include_zoom): f"{EXPECTED_CODES[source_id]} - {name}"
+        for source_id, name in source_names.items()
     })
     return names
 
@@ -145,6 +162,92 @@ def _segments(archive, video, frame_count):
     return segments
 
 
+def action_endpoints(start: int, end: int, *, streaming: bool) -> list[int]:
+    """Sample the latter half every 100 ms, anchored at the annotated end."""
+    if not streaming:
+        return [end]
+    midpoint = start + (end - start) // 2
+    return list(reversed(range(end, midpoint - 1, -SOURCE_FPS // 10)))
+
+
+def stream_windows(frames, video, frame_count, config):
+    """Yield ready windows and tracking breaks at their observed source frame."""
+    active_hand = "Right" if video.split("_")[2] == "R" else "Left"
+    buffer = SequenceBuffer(
+        config.sequence_length, config.sample_rate_hz,
+        valid_frame_gap_grace_ms=config.valid_frame_gap_grace_ms,
+    )
+    reset_recorded = False
+    for endpoint in range(1, frame_count + 1):
+        frame = frames[f"{video}_{endpoint:06d}.jpg"]
+        timestamp_ms = (endpoint - 1) * 1000.0 / SOURCE_FPS
+        vector = frame_features(frame, active_hand, mirror=config.mirror)
+        if config.bridge_tracking_gap and vector is None and frame.get("hand_landmarks") == []:
+            buffer.bridge_missing(timestamp_ms)
+            sequence = None
+        else:
+            sequence = buffer.push(timestamp_ms, vector)
+        if sequence is not None:
+            yield endpoint, sequence
+            reset_recorded = False
+        elif (vector is None or buffer.size < config.sequence_length) and not reset_recorded:
+            yield endpoint, None
+            reset_recorded = True
+
+
+def continuous_training_windows(windows, segments, target_ids, window_frames):
+    """Keep old motion in context and teach the label at the window's latest observation."""
+    ready = {endpoint: sequence for endpoint, sequence in windows if sequence is not None}
+    endpoints = sorted(ready)
+    previous_source = None
+    for source, start, end in segments:
+        is_action = source in target_ids
+        first = start + (end - start) // 2 if is_action else start
+        available = endpoints[bisect_left(endpoints, first):bisect_right(endpoints, end)]
+        stride = SOURCE_FPS // 10 if is_action else window_frames
+        selected = []
+        next_endpoint = end
+        for endpoint in reversed(available):
+            if endpoint <= next_endpoint:
+                selected.append(endpoint)
+                next_endpoint = endpoint - stride
+        # Include one example with the previous action still visible in a background window.
+        if not is_action and previous_source in target_ids:
+            after_action = bisect_left(available, start + math.ceil(0.150 * SOURCE_FPS))
+            if after_action < len(available) and available[after_action] < start + window_frames - 1:
+                boundary = available[after_action]
+                if not selected or selected[-1] - boundary >= stride // 2:
+                    selected.append(boundary)
+        for endpoint in sorted(selected):
+            yield source, start, end, endpoint, ready[endpoint]
+        previous_source = source
+
+
+def annotated_windows(frames, video, timeline, segments, target_ids, window_frames, split, config, excluded):
+    features = np.full((len(timeline), config.feature_dim), np.nan, dtype=np.float32)
+    active_hand = "Right" if video.split("_")[2] == "R" else "Left"
+    for index in range(len(timeline)):
+        vector = frame_features(frames[f"{video}_{index + 1:06d}.jpg"], active_hand, mirror=config.mirror)
+        if vector is not None:
+            features[index] = vector
+    for source, start, end in segments:
+        if source in target_ids:
+            endpoints = action_endpoints(start, end, streaming=config.ipn_stream_training and split == "train")
+        else:
+            endpoints = [*range(start + window_frames - 1, end, window_frames), end]
+        for endpoint in endpoints:
+            start_index = max(0, endpoint - window_frames)
+            other_targets = set(timeline[start_index:endpoint]) & target_ids
+            if other_targets - {source}:
+                excluded[f"{split}:other_direction"] += 1
+                continue
+            sequence = sample_window(features, end_frame=endpoint, config=config)
+            if sequence is None:
+                excluded[f"{split}:missing_hand_or_short_context"] += 1
+                continue
+            yield source, start, end, endpoint, sequence
+
+
 def prepare_dataset(config, *, validation_subjects=7, seed=42) -> dict:
     if config.dataset_source != "ipn_hands":
         raise ValueError("ipn-prepare requires the IPN HandS configuration.")
@@ -156,6 +259,9 @@ def prepare_dataset(config, *, validation_subjects=7, seed=42) -> dict:
     landmark_archive_name, _ = LANDMARK_ARCHIVES[config.landmark_source]
     annotation_path = source_archive(config.raw_dir, "IPN_HandS_annotations.zip")
     landmark_path = source_archive(config.raw_dir, landmark_archive_name)
+    target_ids = DIRECTION_IDS | ZOOM_LABELS.keys() if config.includes_zoom else DIRECTION_IDS
+    class_names = config.class_names
+    window_frames = math.ceil((config.sequence_length - 1) * SOURCE_FPS / config.sample_rate_hz) + 1
     with ZipFile(annotation_path) as annotations, ZipFile(landmark_path) as landmarks:
         classes = list(csv.DictReader(io.StringIO(annotations.read("classes.txt").decode())))
         if ([row["code"] for row in classes] != EXPECTED_CODES
@@ -177,6 +283,7 @@ def prepare_dataset(config, *, validation_subjects=7, seed=42) -> dict:
             labels = {split: [] for split in arrays}
             rows = []
             source_counts, excluded = Counter(), Counter()
+            continuous_contexts = Counter()
             total_frames = 0
             for position, video in enumerate(sorted(assignments), 1):
                 _, landmark_path = landmark_member(config.landmark_source, video)
@@ -185,53 +292,47 @@ def prepare_dataset(config, *, validation_subjects=7, seed=42) -> dict:
                 if len(frames) != frame_count:
                     raise ValueError(f"Landmark frame count differs for {video}.")
                 segments = _segments(annotations, video, frame_count)
-                features = np.full((frame_count, 44), np.nan, dtype=np.float32)
-                active_hand = "Right" if video.split("_")[2] == "R" else "Left"
-                for index in range(frame_count):
-                    vector = frame_features(frames[f"{video}_{index + 1:06d}.jpg"],
-                                            active_hand, mirror=config.mirror)
-                    if vector is not None:
-                        features[index] = vector
-                del frames
                 total_frames += frame_count
                 timeline = np.zeros(frame_count, dtype=np.int64)
                 for source, start, end in segments:
                     timeline[start - 1:end] = source
                     source_counts[str(source)] += 1
                 split = assignments[video]
-                for source, start, end in segments:
-                    label = action_label(source, mirror=config.mirror)
-                    endpoints = [end]
-                    if label == Gesture.BACKGROUND:
-                        window_frames = math.ceil((config.sequence_length - 1) * SOURCE_FPS / config.sample_rate_hz) + 1
-                        endpoints = sorted(set([*range(start + window_frames - 1, end + 1, window_frames), end]))
-                    for endpoint in endpoints:
-                        start_index = max(0, math.floor(endpoint - 1 - (config.sequence_length - 1) * SOURCE_FPS / config.sample_rate_hz))
-                        other_targets = set(timeline[start_index:endpoint]) & DIRECTION_IDS
-                        if other_targets - ({source} if source in DIRECTION_IDS else set()):
-                            excluded[f"{split}:other_direction"] += 1
-                            continue
-                        sequence = sample_window(features, end_frame=endpoint, config=config)
-                        if sequence is None:
-                            excluded[f"{split}:missing_hand_or_short_context"] += 1
-                            continue
-                        index = len(arrays[split])
-                        arrays[split].append(sequence)
-                        labels[split].append(int(label))
-                        rows.append({
-                            "clip_id": f"ipn-{video}-{endpoint:06d}",
-                            "session_id": video, "subject_id": subject_id(video), "split": split,
-                            "label_id": int(label), "label": label.name,
-                            "source_label_id": source, "source_code": EXPECTED_CODES[source],
-                            "segment_start_frame": start, "segment_end_frame": end,
-                            "window_end_frame": endpoint, "array_index": index,
-                            "raw_path": str(landmark_path),
-                            "processed_path": f"{split}.npz",
-                        })
+                continuous = config.ipn_continuous_training and split == "train"
+                if continuous:
+                    samples = continuous_training_windows(
+                        stream_windows(frames, video, frame_count, config), segments, target_ids, window_frames,
+                    )
+                else:
+                    samples = annotated_windows(
+                        frames, video, timeline, segments, target_ids, window_frames, split, config, excluded,
+                    )
+                for source, start, end, endpoint, sequence in samples:
+                    label = action_label(source, mirror=config.mirror, include_zoom=config.includes_zoom)
+                    if continuous:
+                        history = timeline[max(0, endpoint - window_frames):endpoint]
+                        prior_actions = (set(history) & target_ids) - {source}
+                        if prior_actions:
+                            context = "background_after_action" if label == Gesture.BACKGROUND else "mixed_actions"
+                            continuous_contexts[context] += 1
+                    index = len(arrays[split])
+                    arrays[split].append(sequence)
+                    labels[split].append(int(label))
+                    rows.append({
+                        "clip_id": f"ipn-{video}-{endpoint:06d}",
+                        "session_id": video, "subject_id": subject_id(video), "split": split,
+                        "label_id": int(label), "label": label.name,
+                        "source_label_id": source, "source_code": EXPECTED_CODES[source],
+                        "segment_start_frame": start, "segment_end_frame": end,
+                        "window_end_frame": endpoint, "array_index": index,
+                        "raw_path": str(landmark_path),
+                        "processed_path": f"{split}.npz",
+                    })
+                del frames
                 if position % 20 == 0:
                     print(f"IPN HandS prepared {position}/{len(assignments)} videos", flush=True)
             summary = {
-                "protocol": PROTOCOL_VERSION, "created_at_utc": datetime.now(timezone.utc).isoformat(),
+                "protocol": preparation_protocol(config), "created_at_utc": datetime.now(timezone.utc).isoformat(),
                 "landmark_source": config.landmark_source,
                 "archives": provenance, "source_segments_by_id": dict(source_counts),
                 "source_frames": total_frames, "videos": len(assignments),
@@ -241,17 +342,19 @@ def prepare_dataset(config, *, validation_subjects=7, seed=42) -> dict:
                     "sequence_length": config.sequence_length, "sample_rate_hz": config.sample_rate_hz,
                     "feature_dim": config.feature_dim, "mirror": config.mirror,
                     "landmark_source": config.landmark_source,
-                    "class_names": list(CLASS_NAMES)},
+                    "class_names": list(class_names)},
                 "splits": {},
             }
+            if config.ipn_continuous_training:
+                summary["training_window_contexts"] = dict(continuous_contexts)
             for split in arrays:
                 targets = np.asarray(labels[split], dtype=np.int64)
-                if set(targets.tolist()) != set(range(5)):
-                    raise ValueError(f"Split {split} does not contain all five target classes.")
+                if set(targets.tolist()) != set(range(config.num_classes)):
+                    raise ValueError(f"Split {split} does not contain all {config.num_classes} target classes.")
                 np.savez_compressed(temporary / f"{split}.npz", features=np.stack(arrays[split]), labels=targets)
                 summary["splits"][split] = {
                     "samples": len(targets),
-                    "counts": {name: int((targets == index).sum()) for index, name in enumerate(CLASS_NAMES)},
+                    "counts": {name: int((targets == index).sum()) for index, name in enumerate(class_names)},
                     "subjects": sorted({row["subject_id"] for row in rows if row["split"] == split}),
                     "artifact_sha256": checksum(temporary / f"{split}.npz"),
                 }
@@ -264,12 +367,12 @@ def prepare_dataset(config, *, validation_subjects=7, seed=42) -> dict:
 def read_manifest(config) -> dict:
     path = config.processed_dir / "manifest.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    if manifest.get("protocol") != PROTOCOL_VERSION:
+    if manifest.get("protocol") != preparation_protocol(config):
         raise ValueError("Unknown IPN HandS preparation protocol.")
     expected = {"feature_version": FEATURE_VERSION, "sequence_length": config.sequence_length,
                 "sample_rate_hz": config.sample_rate_hz, "feature_dim": config.feature_dim,
                 "mirror": config.mirror, "landmark_source": config.landmark_source,
-                "class_names": list(CLASS_NAMES)}
+                "class_names": list(config.class_names)}
     actual_contract = dict(manifest["feature_contract"])
     actual_contract.setdefault("landmark_source", "ground_truth")
     if actual_contract != expected:
@@ -286,8 +389,10 @@ def read_manifest(config) -> dict:
         if (row["clip_id"] in identifiers
                 or row["subject_id"] != subject_id(row["session_id"])
                 or row["split"] != manifest["video_splits"].get(row["session_id"])
-                or row["label"] != CLASS_NAMES[row["label_id"]]
-                or row["label_id"] != int(action_label(row["source_label_id"], mirror=config.mirror))):
+                or not 0 <= row["label_id"] < config.num_classes
+                or row["label"] != config.class_names[row["label_id"]]
+                or row["label_id"] != int(action_label(row["source_label_id"], mirror=config.mirror,
+                                                       include_zoom=config.includes_zoom))):
             raise ValueError("Invalid IPN manifest record or subject leakage.")
         identifiers.add(row["clip_id"])
     return manifest

@@ -18,7 +18,6 @@ from .dataset import load_split
 from .dataset import select_samples
 from .features import FEATURE_VERSION
 from .ipn_sources import checksum
-from .labels import CLASS_NAMES
 from .metrics import classification_metrics
 from .model import GestureLSTM
 
@@ -140,7 +139,7 @@ def train_model(config, *, epochs=30, batch_size=64, seed=42, threads=2,
         counts = np.bincount(train_y, minlength=config.num_classes)
         if np.any(counts == 0):
             raise ValueError("IPN training requires all target classes.")
-        weights = torch.from_numpy((len(train_y) / (len(CLASS_NAMES) * counts)).astype(np.float32))
+        weights = torch.from_numpy((len(train_y) / (config.num_classes * counts)).astype(np.float32))
     criterion = nn.CrossEntropyLoss(weight=weights)
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 
@@ -179,7 +178,9 @@ def train_model(config, *, epochs=30, batch_size=64, seed=42, threads=2,
             val_logits = torch.cat([model(batch) for batch in val_features.split(256)])
             val_loss = criterion(val_logits, val_targets).item()
             val_predictions = val_logits.argmax(dim=1)
-            val_metrics = classification_metrics(val_targets.numpy(), val_predictions.numpy())
+            val_metrics = classification_metrics(
+                val_targets.numpy(), val_predictions.numpy(), class_names=config.class_names,
+            )
         if not np.isfinite([train_numerator, val_loss]).all():
             raise ValueError("Training produced non-finite loss.")
         record = {"epoch": epoch, "train_loss": train_numerator / train_denominator,
@@ -195,14 +196,14 @@ def train_model(config, *, epochs=30, batch_size=64, seed=42, threads=2,
             best_val_loss, best_epoch = stopper.best_loss, stopper.best_epoch
             payload = {
                 "model_state_dict": model.state_dict(), "model_settings": model_settings,
-                "class_names": list(CLASS_NAMES), "feature_version": FEATURE_VERSION,
+                "class_names": list(config.class_names), "feature_version": FEATURE_VERSION,
                 "sequence_length": config.sequence_length, "sample_rate_hz": config.sample_rate_hz,
                 "mirror": config.mirror, "epoch": epoch, "val_loss": val_loss,
                 "val_accuracy": record["val_accuracy"], **settings,
             }
             if ipn:
-                from .ipn_hands import PROTOCOL_VERSION
-                payload["data_protocol"] = PROTOCOL_VERSION
+                from .ipn_hands import preparation_protocol
+                payload["data_protocol"] = preparation_protocol(config)
                 payload["landmark_source"] = config.landmark_source
             _save_checkpoint(payload, config.checkpoint_path)
         if stopper.should_stop:

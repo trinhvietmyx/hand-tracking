@@ -5,7 +5,7 @@ from torch import nn
 
 from .config import ProjectConfig
 from .features import FEATURE_VERSION
-from .labels import CLASS_NAMES, Gesture
+from .labels import Gesture
 
 
 class GestureLSTM(nn.Module):
@@ -40,9 +40,9 @@ def load_gesture_model(config: ProjectConfig) -> tuple[GestureLSTM, int]:
         raise ValueError("Checkpoint dataset_source differs from the selected configuration.")
     if config.dataset_source == "ipn_hands":
         from .ipn_sources import checksum
-        from .ipn_hands import PROTOCOL_VERSION
+        from .ipn_hands import preparation_protocol
 
-        if (checkpoint.get("data_protocol") != PROTOCOL_VERSION
+        if (checkpoint.get("data_protocol") != preparation_protocol(config)
                 or checkpoint.get("landmark_source", "ground_truth") != config.landmark_source
                 or checkpoint.get("manifest_sha256") != checksum(config.processed_dir / "manifest.json")):
             raise ValueError("Checkpoint does not match the prepared IPN dataset manifest.")
@@ -57,7 +57,7 @@ def load_gesture_model(config: ProjectConfig) -> tuple[GestureLSTM, int]:
         model_settings["relative_wrist"] = True
     expected = {
         "model_settings": model_settings,
-        "class_names": list(CLASS_NAMES),
+        "class_names": list(config.class_names),
         "feature_version": FEATURE_VERSION,
         "sequence_length": config.sequence_length,
         "sample_rate_hz": config.sample_rate_hz,

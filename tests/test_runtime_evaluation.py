@@ -12,6 +12,7 @@ from unittest.mock import patch
 import numpy as np
 
 from hand_tracking.app import run_preview
+from hand_tracking import model as gesture_model
 from hand_tracking.camera import CameraFrame
 from hand_tracking.config import load_config
 from hand_tracking.labels import Gesture
@@ -71,6 +72,30 @@ def _wrist_sequence(travel: float) -> np.ndarray:
 
 
 class RuntimePreviewEvaluationTests(unittest.TestCase):
+    def test_stream7_infers_after_110_ms_between_valid_frames(self):
+        root = Path(__file__).resolve().parents[1]
+        config = load_config(root / "configs" / "ipn_hands_stream7.json")
+        image = np.zeros((480, 640, 3), dtype=np.uint8)
+        timestamps = (*range(0, 950, 50), 1010)
+        observation = SimpleNamespace(reason=None, landmarks_xy=np.ones((21, 2), dtype=np.float32))
+        with (
+            patch("hand_tracking.app.Camera") as camera,
+            patch("hand_tracking.app.HandTracker") as tracker,
+            patch("hand_tracking.app.extract_features", return_value=np.zeros(44, dtype=np.float32)),
+            patch.object(gesture_model, "load_gesture_model", return_value=(object(), 19)),
+            patch.object(gesture_model, "predict_gesture", return_value=(Gesture.BACKGROUND, 0.999))
+            as predict,
+        ):
+            camera.return_value.__enter__.return_value.read.side_effect = [
+                CameraFrame(timestamp, image) for timestamp in timestamps
+            ]
+            tracker.return_value.__enter__.return_value.detect.return_value = observation
+            result = run_preview(config, headless=True, max_frames=len(timestamps), predict=True)
+
+        self.assertEqual(result["buffer_size"], 20)
+        self.assertEqual(result["sequences_ready"], 1)
+        predict.assert_called_once()
+
     def test_model_load_failure_is_written_as_failed_evaluation_session(self):
         root = Path(__file__).resolve().parents[1]
         config = load_config(root / "configs" / "ipn_hands_candidate.json")
@@ -122,7 +147,7 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         class ImmediateBuffer:
             size = 20
 
-            def __init__(self, *args):
+            def __init__(self, *args, **kwargs):
                 pass
 
             def push(self, timestamp_ms, vector):
@@ -164,9 +189,13 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
             self.assertEqual(summary["runtime_evaluation"]["actions_dispatched"], 0)
             self.assertFalse(any("image" in record for record in events))
 
-    def _run_control_on(self, wrist_travel, model_label, confidence=0.995, *, sequence=None):
+    def _run_mock_preview(
+        self, wrist_travel, model_label, confidence=0.995, *,
+        sequence=None, config=None, enable_control=True, following_label=None,
+    ):
         root = Path(__file__).resolve().parents[1]
-        config = load_config(root / "configs" / "ipn_hands_candidate.json")
+        if config is None:
+            config = load_config(root / "configs" / "ipn_hands_candidate.json")
         image = np.zeros((480, 640, 3), dtype=np.uint8)
 
         class FakeCamera:
@@ -195,7 +224,7 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         class ImmediateBuffer:
             size = 20
 
-            def __init__(self, *args):
+            def __init__(self, *args, **kwargs):
                 pass
 
             def push(self, timestamp_ms, vector):
@@ -209,7 +238,8 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
                 self.handlers = handlers
 
             def __enter__(self):
-                self.handlers[f"<{config.toggle_key}>"]()
+                if enable_control:
+                    self.handlers[f"<{config.toggle_key}>"]()
                 return self
 
             def __exit__(self, *args):
@@ -217,8 +247,11 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
 
         fake_keyboard = SimpleNamespace(GlobalHotKeys=FakeHotkeys)
         fake_pyautogui = SimpleNamespace(FailSafeException=type("FailSafeException", (Exception,), {}))
+        predictions = None
+        if following_label is not None:
+            predictions = [(model_label, confidence)] * 3 + [(following_label, confidence)]
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "control-on.jsonl"
+            path = Path(temporary) / "runtime.jsonl"
             with (
                 patch.dict(sys.modules, {
                     "pynput": SimpleNamespace(keyboard=fake_keyboard),
@@ -234,11 +267,14 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
                 patch("hand_tracking.app.cv2.namedWindow"),
                 patch("hand_tracking.app.cv2.imshow"),
                 patch("hand_tracking.app.cv2.destroyAllWindows"),
-                patch("hand_tracking.model.load_gesture_model", return_value=(object(), {})),
-                patch("hand_tracking.model.predict_gesture", return_value=(model_label, confidence)),
+                patch.object(gesture_model, "load_gesture_model", return_value=(object(), {})),
+                patch.object(gesture_model, "predict_gesture",
+                             return_value=(model_label, confidence), side_effect=predictions),
                 patch("hand_tracking.control.send_gesture_action", return_value={
                     Gesture.SWIPE_RIGHT: "NEXT SLIDE",
                     Gesture.SWIPE_UP: "SCROLL UP",
+                    Gesture.ZOOM_IN: "ZOOM OUT",
+                    Gesture.ZOOM_OUT: "ZOOM IN",
                 }.get(model_label, "PREV SLIDE")) as send_action,
                 patch("hand_tracking.app.monotonic_ns", side_effect=(1_220_000_000, 1_240_000_000), create=True),
             ):
@@ -250,8 +286,33 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
             events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             return config, summary, events, draw_preview.call_args.kwargs["footer"], send_action
 
+    def test_throw_confirmation_is_visible_in_control_off_preview(self):
+        _, summary, events, footer, send_action = self._run_mock_preview(
+            0.06, Gesture.SWIPE_LEFT, enable_control=False,
+        )
+        self.assertIn("Control OFF", footer)
+        self.assertIn("Last confirmed: TLT - Throw left (1)", footer)
+        self.assertEqual(summary["runtime_evaluation"]["gesture_confirmations"], 1)
+        self.assertNotIn("action_dispatched", [event["event"] for event in events])
+        send_action.assert_not_called()
+
+    def test_current_horizontal_prediction_is_distinct_from_last_throw_up(self):
+        sequence = _wrist_sequence(0.0)
+        sequence[:, -1] = np.linspace(0.30, 0.22, 20)
+        for direction, name in ((Gesture.SWIPE_LEFT, "TLT - Throw left"),
+                                (Gesture.SWIPE_RIGHT, "TRT - Throw right")):
+            with self.subTest(direction=direction):
+                _, _, events, footer, _ = self._run_mock_preview(
+                    0.0, Gesture.SWIPE_UP, sequence=sequence,
+                    enable_control=False, following_label=direction,
+                )
+                self.assertIn(f"Now: {name} 99.5%", footer)
+                self.assertIn("Last confirmed: TUP - Throw up (1)", footer)
+                self.assertEqual([row["gesture"] for row in events if row["event"] == "gesture_confirmed"],
+                                 ["SWIPE_UP"])
+
     def test_control_on_logs_dispatch_separately_from_gate_confirmation(self):
-        config, summary, events, footer, send_action = self._run_control_on(0.06, Gesture.SWIPE_LEFT)
+        config, summary, events, footer, send_action = self._run_mock_preview(0.06, Gesture.SWIPE_LEFT)
         send_action.assert_called_once_with(Gesture.SWIPE_LEFT, config.scroll_steps)
         self.assertIn("TLT - Throw left", footer)
         self.assertEqual(summary["runtime_evaluation"]["gesture_confirmations"], 1)
@@ -265,8 +326,8 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         self.assertEqual(action_event["dispatched_at_monotonic_ms"], 1240.0)
 
     def test_still_hand_shows_non_gesture_and_blocks_high_confidence_throw(self):
-        _, summary, events, footer, send_action = self._run_control_on(0.002, Gesture.SWIPE_UP)
-        self.assertIn("Control ON | Non-gesture | Confirmed: - (0)", footer)
+        _, summary, events, footer, send_action = self._run_mock_preview(0.002, Gesture.SWIPE_UP)
+        self.assertIn("Control ON | Now: Non-gesture | Last confirmed: - (0)", footer)
         send_action.assert_not_called()
         self.assertEqual(summary["runtime_evaluation"]["gesture_confirmations"], 0)
         frame = next(record for record in events if record["event"] == "frame")
@@ -277,7 +338,7 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
     def test_right_prediction_below_general_threshold_requires_rightward_wrist_motion(self):
         for travel, expected_actions in ((0.08, 1), (-0.08, 0)):
             with self.subTest(wrist_travel=travel):
-                config, summary, events, _, send_action = self._run_control_on(
+                config, summary, events, _, send_action = self._run_mock_preview(
                     travel, Gesture.SWIPE_RIGHT, confidence=0.952,
                 )
                 frame = next(record for record in events if record["event"] == "frame")
@@ -293,12 +354,12 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
     def test_small_shake_shows_non_gesture_even_when_model_predicts_up(self):
         sequence = _wrist_sequence(0.0)
         sequence[:, -1] += np.tile((-0.008, 0.008), 10)
-        _, summary, events, footer, send_action = self._run_control_on(
+        _, summary, events, footer, send_action = self._run_mock_preview(
             0.0, Gesture.SWIPE_UP, sequence=sequence,
         )
 
         send_action.assert_not_called()
-        self.assertIn("Control ON | Non-gesture | Confirmed: - (0)", footer)
+        self.assertIn("Control ON | Now: Non-gesture | Last confirmed: - (0)", footer)
         self.assertEqual(summary["runtime_evaluation"]["gesture_confirmations"], 0)
         prediction = next(record["prediction"] for record in events if record["event"] == "frame")
         self.assertEqual(prediction["label"], "SWIPE_UP")
@@ -312,7 +373,7 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
             np.full(4, 0.3), np.linspace(0.3, 0.24, 7),
             np.linspace(0.24, 0.3, 5), np.full(4, 0.3),
         ))
-        config, summary, events, footer, send_action = self._run_control_on(
+        config, summary, events, footer, send_action = self._run_mock_preview(
             0.0, Gesture.SWIPE_UP, sequence=sequence,
         )
 
@@ -321,6 +382,95 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         self.assertEqual(summary["runtime_evaluation"]["gesture_confirmations"], 1)
         prediction = next(record["prediction"] for record in events if record["event"] == "frame")
         self.assertTrue(prediction["upward_motion"])
+
+    def test_stream7_throw_up_scrolls_on_clear_rise_but_ignores_light_shake(self):
+        path = Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json"
+        config = load_config(path)
+        for trajectory, confidence, expected in (
+            (np.r_[np.full(10, 0.30), np.linspace(0.30, 0.22, 10)], 0.95, True),
+            (0.30 + np.tile((-0.013, 0.013), 10), 0.999, False),
+            (np.linspace(0.22, 0.30, 20), 0.999, False),
+        ):
+            with self.subTest(confidence=confidence, start=trajectory[0]):
+                sequence = _wrist_sequence(0.0)
+                sequence[:, -1] = trajectory
+                _, summary, events, footer, send_action = self._run_mock_preview(
+                    0.0, Gesture.SWIPE_UP, confidence=confidence, sequence=sequence, config=config,
+                )
+                self.assertEqual(summary["runtime_evaluation"]["actions_dispatched"], int(expected))
+                if expected:
+                    send_action.assert_called_once_with(Gesture.SWIPE_UP, config.scroll_steps)
+                    dispatch = next(event for event in events if event["event"] == "action_dispatched")
+                    self.assertEqual(dispatch["action"], "SCROLL UP")
+                else:
+                    send_action.assert_not_called()
+                    self.assertIn("Non-gesture", footer)
+
+    def test_zoom_in_motion_support_rejects_jitter_and_large_wrist_travel(self):
+        path = Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json"
+        config = replace(load_config(path), zoom_in_motion_confidence_threshold=0.97)
+        for wrist_travel, jitter, expected_actions in (
+            (0.0, 0.0, 1), (0.0, 0.2, 0), (0.22, 0.0, 0),
+        ):
+            with self.subTest(wrist_travel=wrist_travel, jitter=jitter):
+                sequence = _wrist_sequence(wrist_travel)
+                trace = np.linspace(0.35, 1.20, len(sequence)) + np.tile((jitter, -jitter), 10)
+                sequence[:, 16] = sequence[:, 24] = trace
+                _, summary, events, _, _ = self._run_mock_preview(
+                    wrist_travel, Gesture.ZOOM_IN, confidence=0.98, sequence=sequence, config=config,
+                )
+                prediction = next(record["prediction"] for record in events if record["event"] == "frame")
+                self.assertTrue(prediction["zoom_motion"])
+                self.assertEqual(prediction["steady_finger_spread"], bool(expected_actions))
+                self.assertEqual(summary["runtime_evaluation"]["actions_dispatched"], expected_actions)
+
+    def test_zoom_can_confirm_with_a_still_wrist_only_when_fingers_move(self):
+        path = Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_zoom7.json"
+        config = load_config(path)
+        for label, start, end, banner in (
+            (Gesture.ZOOM_IN, 0.2, 1.0, "ZIN - Zoom in"),
+            (Gesture.ZOOM_OUT, 1.0, 0.2, "ZOT - Zoom out"),
+        ):
+            with self.subTest(label=label):
+                sequence = _wrist_sequence(0.0)
+                sequence[:, 16] = sequence[:, 24] = np.linspace(start, end, len(sequence))
+                _, summary, events, footer, send_action = self._run_mock_preview(
+                    0.0, label, sequence=sequence, config=config,
+                )
+                send_action.assert_called_once_with(label, config.scroll_steps)
+                self.assertIn(banner, footer)
+                self.assertEqual(summary["runtime_evaluation"]["gesture_confirmations"], 1)
+                prediction = next(record["prediction"] for record in events if record["event"] == "frame")
+                self.assertTrue(prediction["stationary_wrist"])
+                self.assertTrue(prediction["zoom_motion"])
+
+                sequence[:, 16] = sequence[:, 24] = end
+                _, held_summary, _, held_footer, held_action = self._run_mock_preview(
+                    0.0, label, sequence=sequence, config=config,
+                )
+                held_action.assert_not_called()
+                self.assertIn("Non-gesture", held_footer)
+                self.assertEqual(held_summary["runtime_evaluation"]["gesture_confirmations"], 0)
+
+    def test_stream_zoom_preview_only_names_the_confirmed_gesture_not_the_action(self):
+        path = Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json"
+        config = load_config(path)
+        sequence = _wrist_sequence(0.0)
+        sequence[:, 16] = sequence[:, 24] = np.linspace(0.2, 1.3, len(sequence))
+        for score, footer_text, dispatched in (
+            (0.8, "Zoom: waiting for confirmation | Last confirmed: - (0)", False),
+            (0.995, "Last confirmed: ZIN - Zoom in (1)", True),
+        ):
+            with self.subTest(score=score):
+                _, _, events, footer, send_action = self._run_mock_preview(
+                    0.0, Gesture.ZOOM_IN, confidence=score, sequence=sequence, config=config,
+                )
+                self.assertIn(footer_text, footer)
+                self.assertEqual(send_action.called, dispatched)
+                self.assertEqual(
+                    [event["action"] for event in events if event["event"] == "action_dispatched"],
+                    ["ZOOM OUT"] if dispatched else [],
+                )
 
 
 if __name__ == "__main__":

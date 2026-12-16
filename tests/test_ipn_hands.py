@@ -6,9 +6,26 @@ import numpy as np
 from hand_tracking import ipn_hands
 from hand_tracking.config import load_config
 from hand_tracking.features import extract_features
-from hand_tracking.labels import Gesture
+from hand_tracking.labels import CLASS_NAMES, Gesture
 
 class IPNProtocolTests(unittest.TestCase):
+    def test_stream_training_adds_causal_endpoints_in_later_half_of_action(self):
+        self.assertEqual(ipn_hands.action_endpoints(101, 130, streaming=True),
+                         [115, 118, 121, 124, 127, 130])
+        self.assertEqual(ipn_hands.action_endpoints(101, 130, streaming=False), [130])
+        self.assertEqual(ipn_hands.action_endpoints(5, 6, streaming=True), [6])
+
+    def test_continuous_training_keeps_old_action_context_and_background_after_motion(self):
+        segments = [(7, 1, 35), (8, 36, 51), (0, 52, 80)]
+        windows = [(frame, np.arange(frame - 28, frame + 1)) for frame in range(29, 81)]
+        samples = list(ipn_hands.continuous_training_windows(windows, segments, {7, 8}, 29))
+        switched = [(end, sequence) for source, _, _, end, sequence in samples if source == 8]
+        self.assertEqual([end for end, _ in switched], [45, 48, 51])
+        self.assertLess(switched[0][1][0], 36)
+        self.assertEqual(switched[0][1][-1], 45)
+        background = [end for source, _, _, end, _ in samples if source == 0]
+        self.assertEqual(background, [57, 80])
+
     def test_split_keeps_all_videos_of_a_person_together(self):
         train = [f"scene_{i}_R_#{j}" for i in range(10) for j in range(4)]
         test = [f"other_{i}_R_#{j}" for i in range(3) for j in range(4)]
@@ -32,6 +49,14 @@ class IPNProtocolTests(unittest.TestCase):
         self.assertEqual(ipn_hands.action_label(7, mirror=False), Gesture.SWIPE_RIGHT)
         self.assertEqual(ipn_hands.action_label(5, mirror=True), Gesture.SWIPE_UP)
         self.assertEqual(ipn_hands.action_label(14, mirror=True), Gesture.BACKGROUND)
+
+    def test_zoom_targets_are_opt_in_and_keep_their_labels_under_mirroring(self):
+        self.assertEqual(ipn_hands.action_label(12, mirror=True), Gesture.BACKGROUND)
+        for mirror in (True, False):
+            self.assertEqual(ipn_hands.action_label(12, mirror=mirror, include_zoom=True).name, "ZOOM_IN")
+            self.assertEqual(ipn_hands.action_label(13, mirror=mirror, include_zoom=True).name, "ZOOM_OUT")
+            self.assertEqual(ipn_hands.ipn_display_names(mirror=mirror, include_zoom=True)[Gesture(5)],
+                             "ZIN - Zoom in")
 
     def test_display_names_follow_ipn_annotation_and_camera_mirror(self):
         expected = {
@@ -83,7 +108,7 @@ class IPNCheckpointTests(unittest.TestCase):
             path = Path(folder) / "legacy.pt"
             settings = {"feature_dim":44,"hidden_size":64,"num_layers":1,"num_classes":5}
             torch.save({"model_state_dict":GestureLSTM(**settings).state_dict(),
-                        "model_settings":settings,"class_names":[g.name for g in Gesture],
+                        "model_settings":settings,"class_names":list(CLASS_NAMES),
                         "feature_version":"xy_palm_v1","sequence_length":30,
                         "sample_rate_hz":20,"mirror":True,"epoch":1}, path)
             config = replace(base, dataset_source="ipn_hands", checkpoint_path=path)
@@ -131,7 +156,7 @@ class IPNArtifactTests(unittest.TestCase):
             "protocol":ipn_hands.PROTOCOL_VERSION,
             "feature_contract":{"feature_version":"xy_palm_v1","sequence_length":30,
                                 "sample_rate_hz":20,"feature_dim":44,"mirror":True,
-                                "class_names":[g.name for g in Gesture]},
+                                "class_names":list(CLASS_NAMES)},
             "video_splits":{"scene_1_R_#1":"train","scene_2_R_#2":"test"},
             "rows":[],
             "splits":{"test":{"artifact_sha256":"0"*64}},

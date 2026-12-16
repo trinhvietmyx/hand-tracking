@@ -109,7 +109,7 @@ class PreviewTests(unittest.TestCase):
         config = load_config(CONFIG.with_name("ipn_hands_candidate.json"))
         image = np.zeros((config.frame_height, config.frame_width, 3), dtype=np.uint8)
         observation = landmarks.HandObservation(None, 0, None, "no_hand")
-        footer = "Control OFF | NOG - Non-gesture / other 100.0% | Confirmed: SCROLL DOWN (9999)"
+        footer = "Control OFF | Now: NOG - Non-gesture / other 100.0% | Last confirmed: SCROLL DOWN (9999)"
         with patch.object(app.cv2, "putText") as draw_text:
             app.draw_preview(image, observation, "no_hand", 0, config, fps=20, footer=footer)
 

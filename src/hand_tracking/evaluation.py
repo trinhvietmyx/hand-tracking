@@ -10,7 +10,6 @@ import torch
 
 from .config import ProjectConfig
 from .dataset import load_split, select_samples
-from .labels import CLASS_NAMES
 from .metrics import classification_metrics
 from .model import load_gesture_model
 from .ipn_sources import checksum
@@ -49,7 +48,8 @@ def evaluate_split(model_config: ProjectConfig, data_config: ProjectConfig, spli
             or model_config.sample_rate_hz != data_config.sample_rate_hz
             or model_config.feature_dim != data_config.feature_dim
             or model_config.mirror != data_config.mirror
-            or model_config.relative_wrist != data_config.relative_wrist):
+            or model_config.relative_wrist != data_config.relative_wrist
+            or model_config.class_names != data_config.class_names):
         raise ValueError("Model and evaluation feature contracts do not match.")
     model, epoch = load_gesture_model(model_config)
     features, targets, rows = load_split(data_config, split)
@@ -63,13 +63,14 @@ def evaluate_split(model_config: ProjectConfig, data_config: ProjectConfig, spli
         if not torch.isfinite(logits).all():
             raise ValueError("Model returned non-finite scores.")
         predictions = logits.argmax(dim=1).numpy()
-    metrics = classification_metrics(targets, predictions)
+    class_names = model_config.class_names
+    metrics = classification_metrics(targets, predictions, class_names=class_names)
     subjects = sorted({row.get("subject_id", row["session_id"]) for row in rows})
     per_subject = {}
     for subject in subjects:
         indices = [index for index, row in enumerate(rows)
                    if row.get("subject_id", row["session_id"]) == subject]
-        subject_metrics = classification_metrics(targets[indices], predictions[indices])
+        subject_metrics = classification_metrics(targets[indices], predictions[indices], class_names=class_names)
         per_subject[subject] = {
             "samples": len(indices),
             "correct": subject_metrics["correct"],
@@ -113,7 +114,7 @@ def evaluate_split(model_config: ProjectConfig, data_config: ProjectConfig, spli
         archives = read_manifest(data_config)["archives"]
     report = {
         **metrics,
-        "split": "test",
+        "split": split,
         "sessions": sorted({row["session_id"] for row in rows}),
         "subjects": subjects,
         "checkpoint_path": str(model_config.checkpoint_path),
@@ -137,22 +138,23 @@ def evaluate_split(model_config: ProjectConfig, data_config: ProjectConfig, spli
             {
                 "clip_id": row["clip_id"],
                 "raw_path": row["raw_path"],
-                "actual": CLASS_NAMES[actual],
-                "predicted": CLASS_NAMES[predicted],
+                "actual": class_names[actual],
+                "predicted": class_names[predicted],
             }
             for row, actual, predicted in zip(rows, targets, predictions, strict=True)
             if actual != predicted
         ],
     }
 
-    report["split"] = split
     report["coverage_note"] = "Accepted causal windows with valid active-hand landmarks."
     return report
 
 
-def evaluate_model(config: ProjectConfig) -> dict:
-    """Evaluate the selected model on its held-out test split and publish the report."""
-    report = evaluate_split(config, config, "test")
+def evaluate_model(config: ProjectConfig, *, split: str = "test") -> dict:
+    """Publish a validation or held-out test report for the selected model."""
+    if split not in ("validation", "test"):
+        raise ValueError("Evaluation requires the validation or test split.")
+    report = evaluate_split(config, config, split)
     if config.dataset_source == "ipn_hands":
         from .ipn_hands import read_manifest
         manifest = read_manifest(config)
@@ -160,7 +162,7 @@ def evaluate_model(config: ProjectConfig) -> dict:
         report["manifest_sha256"] = report["evaluation_manifest_sha256"]
         report["excluded_candidates"] = manifest["excluded_candidates"]
     config.output_dir.mkdir(parents=True, exist_ok=True)
-    destination = config.output_dir / "evaluation.json"
+    destination = config.output_dir / ("validation.json" if split == "validation" else "evaluation.json")
     temporary_path = None
     try:
         with NamedTemporaryFile(

@@ -23,6 +23,7 @@ Tài liệu Markdown mới của dự án được lưu trong `docs/`, theo nhó
 ## Đánh giá
 
 - [Đánh giá mô hình](evaluation/MODEL_EVALUATION.md) · [Nghiệm thu webcam](evaluation/REALTIME_EVALUATION.md) · [Mẫu ghi lượt thử](evaluation/realtime_trial_log_template.csv)
+- [Thử webcam IPN 5 lớp trong 40 lượt](evaluation/IPN5_WEBCAM_PILOT.md) · [CSV ghi kết quả](evaluation/ipn5_webcam_pilot_trials.csv)
 - [Báo cáo kiểm thử IPN](evaluation/TEST_REPORT.md) · [Xác minh camera và landmark ngày 30/10/2026](evaluation/VERIFICATION-2026-10-30.md)
 
 ## Tư liệu và kế hoạch đã lưu

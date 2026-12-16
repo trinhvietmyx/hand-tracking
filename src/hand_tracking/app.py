@@ -16,8 +16,11 @@ import numpy as np
 from .camera import Camera
 from . import __version__
 from .config import ProjectConfig
-from .features import SequenceBuffer, extract_features, wrist_is_stationary, wrist_moving_right, wrist_moving_up
-from .labels import Gesture
+from .features import (
+    SequenceBuffer, clear_horizontal_wrist_motion, extract_features, has_recent_gesture_motion, wrist_is_stationary,
+    wrist_moving_right, wrist_up_motion, zoom_aperture_gesture, zoom_finger_motion, zoom_fingers_still,
+)
+from .labels import Gesture, ZOOM_GESTURES
 from .landmarks import HandTracker
 from .runtime_evaluation import RuntimeEventLog
 
@@ -105,6 +108,9 @@ def _runtime_log_metadata(config: ProjectConfig, path: Path) -> dict:
         "frame_size": [config.frame_width, config.frame_height],
         "mirror": config.mirror,
         "sequence_length": config.sequence_length,
+        "bridge_tracking_gap": config.bridge_tracking_gap,
+        "valid_frame_gap_grace_ms": config.valid_frame_gap_grace_ms,
+        "class_names": list(config.class_names),
         "sample_rate_hz": config.sample_rate_hz,
         "feature_dim": config.feature_dim,
         "hidden_size": config.hidden_size,
@@ -112,14 +118,26 @@ def _runtime_log_metadata(config: ProjectConfig, path: Path) -> dict:
         "confidence_threshold": config.confidence_threshold,
         "stationary_wrist_threshold": config.stationary_wrist_threshold,
         "up_motion_min_displacement": config.up_motion_min_displacement,
+        "up_motion_confidence_threshold": config.up_motion_confidence_threshold,
         "right_motion_min_displacement": config.right_motion_min_displacement,
         "right_motion_confidence_threshold": config.right_motion_confidence_threshold,
         "right_motion_stable_ms": config.right_motion_stable_ms,
+        "zoom_in_motion_confidence_threshold": config.zoom_in_motion_confidence_threshold,
+        "zoom_in_recent_motion_confidence_threshold": config.zoom_in_recent_motion_confidence_threshold,
+        "zoom_out_recent_motion_confidence_threshold": config.zoom_out_recent_motion_confidence_threshold,
+        "zoom_out_rearmed_confidence_threshold": config.zoom_out_rearmed_confidence_threshold,
+        "zoom_out_confidence_ema_alpha": config.zoom_out_confidence_ema_alpha,
+        "zoom_rearm_hold_ms": config.zoom_rearm_hold_ms,
+        "zoom_reacquire_ms": config.zoom_reacquire_ms,
+        "zoom_aperture_fallback": config.zoom_aperture_fallback,
         "right_motion_release_ms": config.background_ms if config.right_motion_min_displacement > 0 else None,
         "stable_ms": config.stable_ms,
         "min_predictions": config.min_predictions,
         "cooldown_ms": config.cooldown_ms,
         "background_ms": config.background_ms,
+        "gesture_switch_stable_ms": config.gesture_switch_stable_ms,
+        "late_switch_motion_predictions": config.late_switch_motion_predictions,
+        "horizontal_after_up_min_displacement": config.horizontal_after_up_min_displacement,
         "control_starts_off": True,
     }
 
@@ -173,10 +191,10 @@ def run_preview(
             if config.dataset_source == "ipn_hands":
                 from .ipn_hands import ipn_display_names
 
-                display_names = ipn_display_names(mirror=config.mirror)
+                display_names = ipn_display_names(mirror=config.mirror, include_zoom=config.includes_zoom)
             last_confirmed = "-"
             confirmed_count = 0
-            footer = "Control OFF | Collecting samples..."
+            footer = "Control OFF | Now: Collecting samples... | Last confirmed: - (0)"
 
             if not headless:
                 from pynput.keyboard import GlobalHotKeys
@@ -191,7 +209,10 @@ def run_preview(
             event_log.close(status="failed", error_type=type(error).__name__)
         raise
 
-    buffer = SequenceBuffer(config.sequence_length, config.sample_rate_hz)
+    buffer = SequenceBuffer(
+        config.sequence_length, config.sample_rate_hz,
+        valid_frame_gap_grace_ms=config.valid_frame_gap_grace_ms,
+    )
     frames = valid_frames = ready_count = 0
     inference_times_ms = []
     processing_times_ms = []
@@ -233,7 +254,10 @@ def run_preview(
                     buffer.reset()
                     gate.reset()
                     last_confirmed = "-"
-                    footer = f"Control {control_status} | Collecting samples..."
+                    footer = (
+                        f"Control {control_status} | Now: Collecting samples... | "
+                        f"Last confirmed: - ({confirmed_count})"
+                    )
                     if event_log is not None:
                         event_log.write(
                             "control_toggled",
@@ -250,10 +274,15 @@ def run_preview(
                         vector = extract_features(observation.landmarks_xy, (width, height))
                     except ValueError:
                         state = "invalid_landmarks"
-                sequence = buffer.push(frame.timestamp_ms, vector)
+                if config.bridge_tracking_gap and state == "no_hand":
+                    buffer.bridge_missing(frame.timestamp_ms)
+                    sequence = None
+                else:
+                    sequence = buffer.push(frame.timestamp_ms, vector)
                 prediction = None
                 inference_ms = None
                 if predict:
+                    gate.observe_hand_presence(frame.timestamp_ms, no_hand=state == "no_hand")
                     if sequence is not None:
                         inference_started_ns = perf_counter_ns()
                         label, confidence = predict_gesture(model, sequence)
@@ -263,10 +292,30 @@ def run_preview(
                             sequence, config.stationary_wrist_threshold
                         )
                         rightward_motion = wrist_moving_right(sequence, config.right_motion_min_displacement)
-                        upward_motion = label == Gesture.SWIPE_UP and wrist_moving_up(
-                            sequence, config.up_motion_min_displacement, config.sample_rate_hz,
+                        upward_motion, strong_upward_motion = False, False
+                        if label == Gesture.SWIPE_UP:
+                            upward_motion, strong_upward_motion = wrist_up_motion(
+                                sequence, config.up_motion_min_displacement, config.sample_rate_hz,
+                                check_steady=config.up_motion_confidence_threshold is not None,
+                            )
+                        zoom_motion, steady_finger_spread = False, False
+                        if label in ZOOM_GESTURES:
+                            zoom_motion, steady_finger_spread = zoom_finger_motion(
+                                sequence, spreading=label == Gesture.ZOOM_IN,
+                            )
+                        recent_gesture_motion = (config.gesture_switch_stable_ms is not None
+                                                 and has_recent_gesture_motion(sequence, label, config.sample_rate_hz))
+                        clear_horizontal_motion = clear_horizontal_wrist_motion(
+                            sequence, label, config.sample_rate_hz, config.horizontal_after_up_min_displacement,
                         )
-                        show_background = stationary_wrist or gate.rejects_up_motion(label, upward_motion)
+                        fingers_still = None
+                        if config.zoom_rearm_hold_ms is not None:
+                            fingers_still = zoom_fingers_still(sequence, config.sample_rate_hz)
+                        aperture_zoom = None
+                        if label == Gesture.BACKGROUND and gate.aperture_zoom_expected(frame.timestamp_ms) is not None:
+                            aperture_zoom = zoom_aperture_gesture(sequence, config.sample_rate_hz)
+                        show_background = (not zoom_motion if label in ZOOM_GESTURES
+                                           else stationary_wrist or gate.rejects_up_motion(label, upward_motion))
                         decision = Gesture.BACKGROUND if show_background else label
                         prediction = {
                             "label": label.name,
@@ -275,72 +324,106 @@ def run_preview(
                             "stationary_wrist": stationary_wrist,
                             "rightward_motion": rightward_motion,
                             "upward_motion": upward_motion,
+                            "strong_upward_motion": strong_upward_motion,
+                            "zoom_motion": zoom_motion,
+                            "steady_finger_spread": steady_finger_spread,
+                            "recent_gesture_motion": recent_gesture_motion,
+                            "clear_horizontal_motion": clear_horizontal_motion,
+                            "zoom_fingers_still": fingers_still,
                         }
+                        if aperture_zoom is not None:
+                            prediction["aperture_zoom"] = aperture_zoom.name
 
-                        if control_enabled or event_log is not None:
+                        confirmed = None
+                        if control_enabled or event_log is not None or config.zoom_rearm_hold_ms is not None:
                             confirmed = gate.update(
                                 label, confidence, frame.timestamp_ms,
                                 stationary_wrist=stationary_wrist, rightward_motion=rightward_motion,
                                 upward_motion=upward_motion,
+                                strong_upward_motion=strong_upward_motion,
+                                zoom_motion=zoom_motion,
+                                steady_finger_spread=steady_finger_spread,
+                                recent_gesture_motion=recent_gesture_motion,
+                                zoom_fingers_still=fingers_still,
+                                aperture_zoom=aperture_zoom,
+                                clear_horizontal_motion=clear_horizontal_motion,
                             )
-                            if confirmed is not None:
-                                gesture_confirmations += 1
-                                if event_log is not None:
-                                    event_log.write(
-                                        "gesture_confirmed",
-                                        timestamp_ms=frame.timestamp_ms,
-                                        gesture=confirmed.name,
-                                        confidence=float(confidence),
-                                        control_enabled=control_enabled,
-                                        action_dispatched=False,
+                        prediction["zoom_reverse_needs_hold"] = gate.zoom_reverse_needs_hold(label)
+                        preview_label = label
+                        if confirmed is not None:
+                            if gate.confirmed_from_aperture:
+                                preview_label = confirmed
+                                prediction["decision"] = confirmed.name
+                            show_confirmed_zoom = config.zoom_rearm_hold_ms is not None and confirmed in ZOOM_GESTURES
+                            if not control_enabled:
+                                last_confirmed = display_names.get(confirmed, confirmed.name)
+                                confirmed_count += 1
+                            gesture_confirmations += 1
+                            if event_log is not None:
+                                event_log.write(
+                                    "gesture_confirmed",
+                                    timestamp_ms=frame.timestamp_ms,
+                                    gesture=confirmed.name,
+                                    confidence=None if gate.confirmed_from_aperture else float(confidence),
+                                    source="aperture" if gate.confirmed_from_aperture else "model",
+                                    horizontal_after_up=gate.confirmed_horizontal_after_up,
+                                    control_enabled=control_enabled,
+                                    action_dispatched=False,
+                                )
+                            if (control_enabled and not stop_requested.is_set()
+                                    and toggle_requests.empty()):
+                                dispatch_started_ns = monotonic_ns()
+                                try:
+                                    action = send_gesture_action(
+                                        confirmed, config.scroll_steps
                                     )
-                                if (control_enabled and not stop_requested.is_set()
-                                        and toggle_requests.empty()):
-                                    dispatch_started_ns = monotonic_ns()
-                                    try:
-                                        action = send_gesture_action(
-                                            confirmed, config.scroll_steps
-                                        )
-                                    except FailSafeException as error:
-                                        action_errors += 1
-                                        if event_log is not None:
-                                            event_log.write(
-                                                "action_error",
-                                                timestamp_ms=frame.timestamp_ms,
-                                                gesture=confirmed.name,
-                                                error_type=type(error).__name__,
-                                            )
-                                        print("PyAutoGUI fail-safe triggered. Stopping.")
-                                        break
-
-                                    dispatch_ended_ns = monotonic_ns()
-                                    dispatch_ms = (dispatch_ended_ns - dispatch_started_ns) / 1_000_000
+                                except FailSafeException as error:
+                                    action_errors += 1
                                     if event_log is not None:
                                         event_log.write(
-                                            "action_dispatched",
+                                            "action_error",
                                             timestamp_ms=frame.timestamp_ms,
                                             gesture=confirmed.name,
-                                            action=action,
-                                            dispatch_ms=dispatch_ms,
-                                            dispatched_at_monotonic_ms=dispatch_ended_ns / 1_000_000,
+                                            error_type=type(error).__name__,
                                         )
-                                    actions_dispatched += 1
-                                    last_confirmed = action
-                                    confirmed_count += 1
-                        if show_background:
+                                    print("PyAutoGUI fail-safe triggered. Stopping.")
+                                    break
+
+                                dispatch_ended_ns = monotonic_ns()
+                                dispatch_ms = (dispatch_ended_ns - dispatch_started_ns) / 1_000_000
+                                if event_log is not None:
+                                    event_log.write(
+                                        "action_dispatched",
+                                        timestamp_ms=frame.timestamp_ms,
+                                        gesture=confirmed.name,
+                                        action=action,
+                                        dispatch_ms=dispatch_ms,
+                                        dispatched_at_monotonic_ms=dispatch_ended_ns / 1_000_000,
+                                    )
+                                actions_dispatched += 1
+                                last_confirmed = display_names[confirmed] if show_confirmed_zoom else action
+                                confirmed_count += 1
+                        if config.zoom_rearm_hold_ms is not None and preview_label in ZOOM_GESTURES:
+                            if confirmed == preview_label:
+                                display_prediction = display_names[preview_label]
+                            elif prediction["zoom_reverse_needs_hold"]:
+                                display_prediction = "Zoom: hold fingers steady"
+                            else:
+                                display_prediction = "Zoom: waiting for confirmation"
+                        elif show_background:
                             display_prediction = "Non-gesture"
                         else:
                             display_label = display_names.get(label, label.name)
                             display_prediction = f"{display_label} {confidence:.1%}"
                         footer = (
-                            f"Control {control_status} | {display_prediction} | "
-                            f"Confirmed: {last_confirmed} ({confirmed_count})"
+                            f"Control {control_status} | Now: {display_prediction} | "
+                            f"Last confirmed: {last_confirmed} ({confirmed_count})"
                         )
-                    elif buffer.size < config.sequence_length:
+                    elif vector is None or buffer.size < config.sequence_length:
                         gate.update(None, 0.0, frame.timestamp_ms)
                         footer = (
-                            f"Control {control_status} | Collecting samples... | "
-                            f"Confirmed: {confirmed_count}"
+                            f"Control {control_status} | Now: Collecting samples... | "
+                            f"Last confirmed: {last_confirmed} ({confirmed_count})"
                         )
                 frames += 1
                 valid_frames += int(vector is not None)

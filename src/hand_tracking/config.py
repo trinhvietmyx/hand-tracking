@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 
-from .labels import Gesture
+from .labels import CLASS_NAMES, ZOOM_CLASS_NAMES
 
 
 class ConfigError(ValueError):
@@ -48,6 +48,30 @@ class ProjectConfig:
     right_motion_min_displacement: float = 0.0
     right_motion_confidence_threshold: float = 0.90
     right_motion_stable_ms: int = 75
+    ipn_stream_training: bool = False
+    ipn_continuous_training: bool = False
+    bridge_tracking_gap: bool = False
+    valid_frame_gap_grace_ms: int = 0
+    zoom_in_motion_confidence_threshold: float | None = None
+    zoom_in_recent_motion_confidence_threshold: float | None = None
+    zoom_out_recent_motion_confidence_threshold: float | None = None
+    zoom_out_rearmed_confidence_threshold: float | None = None
+    zoom_out_confidence_ema_alpha: float | None = None
+    zoom_rearm_hold_ms: int | None = None
+    zoom_reacquire_ms: int | None = None
+    zoom_aperture_fallback: bool = False
+    gesture_switch_stable_ms: int | None = None
+    late_switch_motion_predictions: int | None = None
+    up_motion_confidence_threshold: float | None = None
+    horizontal_after_up_min_displacement: float | None = None
+
+    @property
+    def includes_zoom(self) -> bool:
+        return self.dataset_source == "ipn_hands" and self.num_classes == len(ZOOM_CLASS_NAMES)
+
+    @property
+    def class_names(self) -> tuple[str, ...]:
+        return ZOOM_CLASS_NAMES if self.includes_zoom else CLASS_NAMES
 
     @property
     def legacy_data_dir(self) -> Path:
@@ -78,9 +102,23 @@ def load_config(path: str | Path) -> ProjectConfig:
     values.setdefault("right_motion_min_displacement", 0.0)
     values.setdefault("right_motion_confidence_threshold", 0.90)
     values.setdefault("right_motion_stable_ms", 75)
+    values.setdefault("valid_frame_gap_grace_ms", 0)
+    optional_unit_values = (
+        "zoom_in_motion_confidence_threshold", "up_motion_confidence_threshold",
+        "zoom_in_recent_motion_confidence_threshold", "zoom_out_recent_motion_confidence_threshold",
+        "zoom_out_rearmed_confidence_threshold", "zoom_out_confidence_ema_alpha",
+        "horizontal_after_up_min_displacement",
+    )
+    optional_positive_ints = (
+        "gesture_switch_stable_ms", "late_switch_motion_predictions",
+        "zoom_rearm_hold_ms", "zoom_reacquire_ms",
+    )
+    for name in (*optional_unit_values, *optional_positive_ints):
+        values.setdefault(name, None)
     if values["landmark_source"] not in ("ground_truth", "mediapipe_hands"):
         raise ConfigError("landmark_source must be ground_truth or mediapipe_hands.")
-    for option in ("relative_wrist", "mirror_training"):
+    for option in ("relative_wrist", "mirror_training", "ipn_stream_training",
+                   "ipn_continuous_training", "bridge_tracking_gap", "zoom_aperture_fallback"):
         values.setdefault(option, False)
         if type(values[option]) is not bool:
             raise ConfigError(f"{option} must be a boolean.")
@@ -106,21 +144,44 @@ def load_config(path: str | Path) -> ProjectConfig:
     for name in positive_ints:
         if type(values[name]) is not int or values[name] <= 0:
             raise ConfigError(f"{name} must be a positive integer.")
+    for name in optional_positive_ints:
+        value = values[name]
+        if value is not None and (type(value) is not int or value <= 0):
+            raise ConfigError(f"{name} must be a positive integer or null.")
     if type(values["camera_index"]) is not int or values["camera_index"] < 0:
         raise ConfigError("camera_index must be a non-negative integer.")
+    if type(values["valid_frame_gap_grace_ms"]) is not int or values["valid_frame_gap_grace_ms"] < 0:
+        raise ConfigError("valid_frame_gap_grace_ms must be a non-negative integer.")
     if type(values["mirror"]) is not bool:
         raise ConfigError("mirror must be true or false.")
     if values["control_enabled"] is not False:
         raise ConfigError("control_enabled must be false; enable control explicitly at runtime.")
     if values["feature_dim"] != 44:
         raise ConfigError("feature_dim must be 44 for the current feature contract.")
-    if values["num_classes"] != len(Gesture):
-        raise ConfigError("num_classes must be 5 for the current label contract.")
+    supported_classes = {len(CLASS_NAMES)}
+    if values["dataset_source"] == "ipn_hands":
+        supported_classes.add(len(ZOOM_CLASS_NAMES))
+    if values["num_classes"] not in supported_classes:
+        raise ConfigError("num_classes must be 5, or 7 for IPN HandS with Zoom.")
+    if values["zoom_aperture_fallback"] and (
+        values["num_classes"] != len(ZOOM_CLASS_NAMES)
+        or values["zoom_reacquire_ms"] is None or values["zoom_rearm_hold_ms"] is None
+    ):
+        raise ConfigError("zoom_aperture_fallback requires seven classes, zoom_reacquire_ms and zoom_rearm_hold_ms.")
+    if values["ipn_stream_training"] and (
+        values["dataset_source"] != "ipn_hands" or values["num_classes"] != len(ZOOM_CLASS_NAMES)
+    ):
+        raise ConfigError("ipn_stream_training requires seven-class IPN HandS data.")
+    if values["ipn_continuous_training"] and (
+        not values["ipn_stream_training"] or values["landmark_source"] != "mediapipe_hands"
+    ):
+        raise ConfigError("ipn_continuous_training requires IPN HandS streaming with MediaPipe Hands.")
 
-    for name in ("confidence_threshold", "right_motion_confidence_threshold"):
-        threshold = values[name]
-        if (type(threshold) not in (int, float) or not math.isfinite(threshold)
-                or not 0 < threshold <= 1):
+    for name in ("confidence_threshold", "right_motion_confidence_threshold", *optional_unit_values):
+        value = values[name]
+        if name in optional_unit_values and value is None:
+            continue
+        if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value <= 1:
             raise ConfigError(f"{name} must be finite and in (0, 1].")
 
     for name in ("stationary_wrist_threshold", "up_motion_min_displacement", "right_motion_min_displacement"):

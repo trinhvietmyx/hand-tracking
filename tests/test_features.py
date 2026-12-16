@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from hand_tracking import features
+from hand_tracking.labels import Gesture
 
 
 def hand_points():
@@ -52,6 +53,52 @@ class FeatureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.extract(hand_points(), frame_size=(640, 0))
 
+    def test_recent_switch_motion_checks_direction_and_ignores_earlier_movement(self):
+        sequence = np.zeros((20, 44), dtype=np.float32)
+        sequence[:12, -2] = np.linspace(0.0, 0.3, 12)
+        sequence[12:, -2] = 0.3
+        self.assertFalse(features.has_recent_gesture_motion(sequence, Gesture.SWIPE_RIGHT, 20))
+
+        sequence[12:, -2] = np.linspace(0.3, 0.4, 8)
+        self.assertTrue(features.has_recent_gesture_motion(sequence, Gesture.SWIPE_RIGHT, 20))
+        self.assertFalse(features.has_recent_gesture_motion(sequence, Gesture.SWIPE_LEFT, 20))
+        self.assertFalse(features.has_recent_gesture_motion(sequence, Gesture.SWIPE_UP, 20))
+
+    def test_clear_horizontal_wrist_motion_rejects_vertical_and_backtracking_motion(self):
+        sequence = np.zeros((20, 44), dtype=np.float32)
+        for direction, sign in ((Gesture.SWIPE_LEFT, -1), (Gesture.SWIPE_RIGHT, 1)):
+            with self.subTest(direction=direction):
+                sequence[-8:, -2] = sign * np.linspace(0, 0.07, 8)
+                sequence[-8:, -1] = 0.0
+                self.assertTrue(features.clear_horizontal_wrist_motion(sequence, direction, 20, 0.03))
+                sequence[-8:, -1] = np.linspace(0, 0.08, 8)
+                self.assertFalse(features.clear_horizontal_wrist_motion(sequence, direction, 20, 0.03))
+                sequence[-8:, -1] = 0.0
+                sequence[-8:, -2] = sign * np.tile((0.0, 0.075), 4)
+                self.assertFalse(features.clear_horizontal_wrist_motion(sequence, direction, 20, 0.03))
+
+    def test_zoom_hold_looks_only_at_recent_finger_aperture_in_either_pose(self):
+        sequence = np.zeros((20, 44), dtype=np.float32)
+        for start, end in ((0.2, 1.0), (1.0, 0.2)):
+            with self.subTest(start=start, end=end):
+                sequence[:, 16] = sequence[:, 24] = np.linspace(start, end, len(sequence))
+                self.assertFalse(features.zoom_fingers_still(sequence, 20))
+                sequence[-4:, 16] = sequence[-4:, 24] = end
+                self.assertTrue(features.zoom_fingers_still(sequence, 20))
+
+    def test_zoom_aperture_checks_thumb_and_index_with_a_still_wrist(self):
+        sequence = np.zeros((20, 44), dtype=np.float32)
+        sequence[:, 24] = 0.7
+        for start, end, label in ((0.2, 1.4, Gesture.ZOOM_IN), (1.4, 0.2, Gesture.ZOOM_OUT)):
+            with self.subTest(label=label):
+                sequence[:, 16] = np.r_[np.full(12, start), np.linspace(start, end, 6), np.full(2, end)]
+                self.assertEqual(features.zoom_aperture_gesture(sequence, 20), label)
+        sequence[-10:, -2] = np.linspace(0.0, 0.10, 10)
+        self.assertIsNone(features.zoom_aperture_gesture(sequence, 20))
+        sequence[:, -2] = 0.0
+        sequence[:, 16] = np.tile((0.2, 1.4), 10)
+        self.assertIsNone(features.zoom_aperture_gesture(sequence, 20))
+
 
 class SequenceTests(unittest.TestCase):
     def setUp(self):
@@ -82,6 +129,28 @@ class SequenceTests(unittest.TestCase):
         self.assertIsNone(buffer.push(200, np.full(44, 2)))
         self.assertEqual(buffer.size, 1)
 
+    def test_grace_bridges_109_and_110_ms_between_valid_frames(self):
+        for gap in (109, 110):
+            with self.subTest(gap=gap):
+                buffer = self.buffer_type(length=3, valid_frame_gap_grace_ms=10)
+                buffer.push(0, np.zeros(44))
+                buffer.push(50, np.ones(44))
+                timestamp = 50 + gap
+                result = buffer.push(timestamp, np.full(44, timestamp / 50))
+                np.testing.assert_allclose(result[:, 0], [1, 2, 3])
+
+    def test_grace_excludes_missed_observations_and_gaps_over_110_ms(self):
+        for gap, missing in ((110, True), (111, False)):
+            with self.subTest(gap=gap, missing=missing):
+                buffer = self.buffer_type(length=3, valid_frame_gap_grace_ms=10)
+                buffer.push(0, np.zeros(44))
+                buffer.push(50, np.ones(44))
+                if missing:
+                    buffer.bridge_missing(100)
+                    self.assertEqual(buffer.size, 2)
+                self.assertIsNone(buffer.push(50 + gap, np.ones(44)))
+                self.assertEqual(buffer.size, 1)
+
     def test_missing_hand_clears_previous_samples(self):
         buffer = self.buffer_type(length=3)
         buffer.push(0, np.zeros(44))
@@ -89,6 +158,20 @@ class SequenceTests(unittest.TestCase):
         buffer.push(100, None)
         self.assertEqual(buffer.size, 0)
         self.assertIsNone(buffer.push(150, np.ones(44)))
+        self.assertEqual(buffer.size, 1)
+
+    def test_short_missing_gap_can_be_bridged_only_after_tracking_returns(self):
+        buffer = self.buffer_type(length=3, sample_rate_hz=20)
+        buffer.push(0, np.zeros(44))
+        buffer.push(50, np.ones(44))
+        self.assertIsNone(buffer.bridge_missing(100))
+        self.assertEqual(buffer.size, 2)
+        result = buffer.push(150, np.full(44, 3))
+        np.testing.assert_allclose(result[:, 0], [1, 2, 3])
+
+        self.assertIsNone(buffer.bridge_missing(251))
+        self.assertEqual(buffer.size, 0)
+        self.assertIsNone(buffer.push(280, np.ones(44)))
         self.assertEqual(buffer.size, 1)
 
     def test_invalid_or_out_of_order_input_cannot_leave_a_ready_sequence(self):

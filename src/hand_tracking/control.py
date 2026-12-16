@@ -1,26 +1,58 @@
 import sys
 
 from .config import ProjectConfig
-from .labels import Gesture
+from .labels import Gesture, ZOOM_GESTURES
+
+
+UP_MOTION_STABLE_MS = 90
+GESTURE_SWITCH_DELAY_MS = 350
+GESTURE_SWITCH_ONSET_LIMIT_MS = 500
+LATE_THROW_SWITCH_ONSET_LIMIT_MS = 1450
+LATE_ZOOM_SWITCH_ONSET_LIMIT_MS = 950
+LATE_ZOOM_SWITCH_STABLE_MS = 150
+LATE_SWITCH_MOTION_GRACE_MS = 75
+RECENT_GESTURE_MOTION_GRACE_MS = 100
+ZOOM_APERTURE_TIMEOUT_MS = 10_000
 
 
 class GestureGate:
     def __init__(self, config: ProjectConfig):
         self.config = config
+        self._zoom_out_ema_alpha = getattr(config, "zoom_out_confidence_ema_alpha", None)
+        self._zoom_reacquire_ms = getattr(config, "zoom_reacquire_ms", None)
+        self._zoom_aperture_enabled = getattr(config, "zoom_aperture_fallback", False)
+        self._horizontal_after_up_enabled = getattr(config, "horizontal_after_up_min_displacement", None) is not None
         self.reset()
 
     def reset(self) -> None:
         self._clear_candidate()
         self._blocked_until_ms = None
+        self._last_confirmed = None
         self._background_since_ms = None
         self._right_release_pending = False
         self._right_release_since_ms = None
+        self._last_zoom = None
+        self._zoom_hold_since_ms = None
+        self._zoom_reverse_ready = False
+        self._zoom_out_confidence_ema = None
+        self._hand_absent_since_ms = None
+        self._zoom_reacquired_after_throw = False
+        self._aperture_zoom_label = None
+        self._aperture_deadline_ms = 0.0
+        self.confirmed_from_aperture = False
+        self.confirmed_horizontal_after_up = False
 
     def _clear_candidate(self) -> None:
         self._candidate = None
         self._candidate_since_ms = 0.0
         self._candidate_count = 0
+        self._clear_candidate_motion()
         self._clear_right_motion()
+
+    def _clear_candidate_motion(self) -> None:
+        self._candidate_motion_at = float("-inf")
+        self._candidate_motion_count = 0
+        self._candidate_horizontal_motion_at = float("-inf")
 
     def _clear_right_motion(self) -> None:
         self._right_motion_since_ms = 0.0
@@ -42,20 +74,154 @@ class GestureGate:
     def rejects_up_motion(self, label: Gesture | None, upward_motion: bool) -> bool:
         return label == Gesture.SWIPE_UP and not upward_motion and self.config.up_motion_min_displacement > 0
 
+    def zoom_reverse_needs_hold(self, label: Gesture | None) -> bool:
+        return self._is_reverse_zoom(label) and not self._zoom_reverse_ready
+
+    def _is_reverse_zoom(self, label: Gesture | None) -> bool:
+        return self._last_zoom is not None and label in ZOOM_GESTURES and label != self._last_zoom
+
+    def _observe_zoom_hold(self, label: Gesture | None, fingers_still: bool | None, timestamp_ms: float) -> None:
+        if self._last_zoom is None:
+            return
+        if label is None:
+            self._zoom_hold_since_ms = None
+            self._zoom_reverse_ready = False
+        elif not self._zoom_reverse_ready:
+            if not fingers_still:
+                self._zoom_hold_since_ms = None
+            elif self._zoom_hold_since_ms is None:
+                self._zoom_hold_since_ms = timestamp_ms
+            elif timestamp_ms - self._zoom_hold_since_ms >= self.config.zoom_rearm_hold_ms:
+                self._zoom_reverse_ready = True
+
+    def _motion_is_recent(self, timestamp_ms: float) -> bool:
+        return timestamp_ms - self._candidate_motion_at <= RECENT_GESTURE_MOTION_GRACE_MS
+
+    def observe_hand_presence(self, timestamp_ms: float, *, no_hand: bool) -> None:
+        """Allow a fresh Zoom after a long absence following a Throw."""
+        if self._zoom_reacquire_ms is None:
+            return
+        if no_hand:
+            if self._hand_absent_since_ms is None:
+                self._hand_absent_since_ms = timestamp_ms
+            return
+        if (self._hand_absent_since_ms is not None
+                and timestamp_ms - self._hand_absent_since_ms >= self._zoom_reacquire_ms
+                and self._blocked_until_ms is not None and timestamp_ms >= self._blocked_until_ms
+                and self._last_confirmed not in ZOOM_GESTURES):
+            self._zoom_reacquired_after_throw = True
+            if self._zoom_aperture_enabled:
+                self._aperture_zoom_label = Gesture.ZOOM_IN
+                self._aperture_deadline_ms = timestamp_ms + ZOOM_APERTURE_TIMEOUT_MS
+        self._hand_absent_since_ms = None
+
+    def aperture_zoom_expected(self, timestamp_ms: float) -> Gesture | None:
+        if timestamp_ms <= self._aperture_deadline_ms:
+            return self._aperture_zoom_label
+        return None
+
+    def _gate_confidence(self, label: Gesture | None, confidence: float) -> float:
+        alpha = self._zoom_out_ema_alpha
+        if alpha is None:
+            return confidence
+        if label != Gesture.ZOOM_OUT or not 0.0 <= confidence <= 1.0:
+            self._zoom_out_confidence_ema = None
+            return confidence
+        previous = self._zoom_out_confidence_ema
+        self._zoom_out_confidence_ema = (
+            confidence if previous is None else alpha * confidence + (1.0 - alpha) * previous
+        )
+        # Require both the current score and the smoothed score to pass the gate.
+        return min(confidence, self._zoom_out_confidence_ema)
+
+    def _switch_is_ready(
+        self, label: Gesture, timestamp_ms: float, stable_ms: float, switch_stable_ms: int,
+        recent_gesture_motion: bool, blocked_until_ms: float,
+    ) -> bool:
+        last_confirmed_ms = blocked_until_ms - self.config.cooldown_ms
+        onset_delay = self._candidate_since_ms - last_confirmed_ms
+        if onset_delay <= GESTURE_SWITCH_ONSET_LIMIT_MS:
+            return (timestamp_ms >= last_confirmed_ms + min(GESTURE_SWITCH_DELAY_MS, self.config.cooldown_ms)
+                    and stable_ms >= switch_stable_ms and recent_gesture_motion)
+
+        motion_predictions = self.config.late_switch_motion_predictions
+        if motion_predictions is None:
+            return False
+        if label in ZOOM_GESTURES:
+            onset_limit = LATE_ZOOM_SWITCH_ONSET_LIMIT_MS
+            switch_stable_ms = max(switch_stable_ms, LATE_ZOOM_SWITCH_STABLE_MS)
+        else:
+            onset_limit = LATE_THROW_SWITCH_ONSET_LIMIT_MS
+        return (onset_delay <= onset_limit and stable_ms >= switch_stable_ms
+                and self._candidate_motion_count >= motion_predictions
+                and timestamp_ms - self._candidate_motion_at <= LATE_SWITCH_MOTION_GRACE_MS)
+
     def update(
         self, label: Gesture | None, confidence: float, timestamp_ms: float,
         *, stationary_wrist: bool = False, rightward_motion: bool = False, upward_motion: bool = False,
+        zoom_motion: bool = False, steady_finger_spread: bool = False,
+        recent_gesture_motion: bool = False, strong_upward_motion: bool = False,
+        zoom_fingers_still: bool | None = None, aperture_zoom: Gesture | None = None,
+        clear_horizontal_motion: bool = False,
     ) -> Gesture | None:
+        confidence = self._gate_confidence(label, confidence)
         self._observe_right_release(label, rightward_motion, timestamp_ms)
+        self._observe_zoom_hold(label, zoom_fingers_still, timestamp_ms)
+        self.confirmed_from_aperture = False
+        self.confirmed_horizontal_after_up = False
+        expected_zoom = self.aperture_zoom_expected(timestamp_ms)
+        aperture_supported = (
+            label == Gesture.BACKGROUND and aperture_zoom is not None and aperture_zoom == expected_zoom
+        )
+        if aperture_supported:
+            label = aperture_zoom
+            zoom_motion = True
+            recent_gesture_motion = True
+        reverse_zoom = self._is_reverse_zoom(label)
+        pinch_threshold = None
+        if reverse_zoom and self._zoom_reverse_ready and label == Gesture.ZOOM_OUT:
+            pinch_threshold = self.config.zoom_out_rearmed_confidence_threshold
+        # A pinch already underway can confirm as the fingers come to rest.
+        finished_pinch = (
+            pinch_threshold is not None and zoom_fingers_still is True and self._candidate == label
+            and self._candidate_count >= self.config.min_predictions - 1
+            and self._candidate_motion_count >= 2 and self._motion_is_recent(timestamp_ms)
+            and timestamp_ms - self._candidate_since_ms >= self.config.stable_ms
+        )
         right_supported = (
             not stationary_wrist and label == Gesture.SWIPE_RIGHT and rightward_motion
             and self.config.right_motion_min_displacement > 0
             and self.config.right_motion_confidence_threshold <= confidence <= 1.0
         )
-        if stationary_wrist:
+        confidence_threshold = self.config.confidence_threshold
+        if label == Gesture.ZOOM_IN and steady_finger_spread:
+            motion_threshold = self.config.zoom_in_motion_confidence_threshold
+            if motion_threshold is not None:
+                confidence_threshold = min(confidence_threshold, motion_threshold)
+        if label in ZOOM_GESTURES and zoom_motion:
+            motion_recent = recent_gesture_motion or (self._candidate == label and self._motion_is_recent(timestamp_ms))
+            if motion_recent:
+                if label == Gesture.ZOOM_IN and steady_finger_spread:
+                    motion_threshold = self.config.zoom_in_recent_motion_confidence_threshold
+                    if motion_threshold is not None:
+                        confidence_threshold = min(confidence_threshold, motion_threshold)
+                if label == Gesture.ZOOM_OUT:
+                    motion_threshold = self.config.zoom_out_recent_motion_confidence_threshold
+                    if motion_threshold is not None:
+                        confidence_threshold = min(confidence_threshold, motion_threshold)
+                    if pinch_threshold is not None:
+                        confidence_threshold = min(confidence_threshold, pinch_threshold)
+        up_threshold = (self.config.up_motion_confidence_threshold
+                        if label == Gesture.SWIPE_UP and upward_motion and strong_upward_motion else None)
+        stable_required_ms = self.config.stable_ms
+        if up_threshold is not None:
+            confidence_threshold = min(confidence_threshold, up_threshold)
+            stable_required_ms = min(stable_required_ms, UP_MOTION_STABLE_MS)
+        if stationary_wrist and not (label in ZOOM_GESTURES and zoom_motion):
             label = Gesture.BACKGROUND
         elif (label is None or self.rejects_up_motion(label, upward_motion)
-              or not (right_supported or self.config.confidence_threshold <= confidence <= 1.0)):
+              or (label in ZOOM_GESTURES and not zoom_motion)
+              or not (aperture_supported or right_supported or confidence_threshold <= confidence <= 1.0)):
             self._clear_candidate()
             self._background_since_ms = None
             return None
@@ -72,10 +238,22 @@ class GestureGate:
             return None
 
         self._background_since_ms = None
+        if reverse_zoom and (not self._zoom_reverse_ready
+                             or (zoom_fingers_still is not False and not finished_pinch)):
+            self._clear_candidate()
+            return None
         if label == Gesture.SWIPE_RIGHT and self._right_release_pending:
             self._clear_candidate()
             return None
-        if (self._blocked_until_ms is not None
+        switch_stable_ms = self.config.gesture_switch_stable_ms
+        waiting_for_release = self._blocked_until_ms is not None
+        up_switch = (up_threshold is not None and waiting_for_release
+                     and timestamp_ms >= self._blocked_until_ms + self.config.background_ms)
+        if up_switch:
+            # The stronger wrist signal also provides the motion evidence for a switch.
+            switch_stable_ms = min(switch_stable_ms or stable_required_ms, stable_required_ms)
+        switching = waiting_for_release and switch_stable_ms is not None and label != self._last_confirmed
+        if (waiting_for_release and not (switching or reverse_zoom)
                 and (timestamp_ms < self._blocked_until_ms or not right_supported)):
             self._clear_candidate()
             return None
@@ -84,10 +262,16 @@ class GestureGate:
             self._candidate = label
             self._candidate_since_ms = timestamp_ms
             self._candidate_count = 0
+            self._clear_candidate_motion()
 
         self._candidate_count += 1
+        if recent_gesture_motion:
+            self._candidate_motion_at = timestamp_ms
+            self._candidate_motion_count += 1
+        if clear_horizontal_motion:
+            self._candidate_horizontal_motion_at = timestamp_ms
         stable_ms = timestamp_ms - self._candidate_since_ms
-        if right_supported:
+        if right_supported and (not waiting_for_release or timestamp_ms >= self._blocked_until_ms):
             if self._right_motion_count == 0:
                 self._right_motion_since_ms = timestamp_ms
             self._right_motion_count += 1
@@ -99,10 +283,53 @@ class GestureGate:
         )
         regular_ready = (
             self._candidate_count >= self.config.min_predictions
-            and stable_ms >= self.config.stable_ms
+            and stable_ms >= stable_required_ms
         )
+        horizontal_after_up = False
+        if reverse_zoom:
+            if (self._candidate_motion_count < 2 or not self._motion_is_recent(timestamp_ms)
+                    or (waiting_for_release and timestamp_ms < self._blocked_until_ms - self.config.cooldown_ms
+                        + min(GESTURE_SWITCH_DELAY_MS, self.config.cooldown_ms))):
+                if finished_pinch:
+                    self._clear_candidate()
+                return None
+        elif switching and not supported_right_ready:
+            recovered_zoom = (
+                self._zoom_reacquired_after_throw and label in ZOOM_GESTURES and recent_gesture_motion
+            )
+            if up_switch:
+                if stable_ms < switch_stable_ms:
+                    return None
+            elif not recovered_zoom and not self._switch_is_ready(
+                label, timestamp_ms, stable_ms, switch_stable_ms,
+                recent_gesture_motion, self._blocked_until_ms,
+            ):
+                last_confirmed_ms = self._blocked_until_ms - self.config.cooldown_ms
+                horizontal_after_up = (
+                    self._horizontal_after_up_enabled
+                    and self._last_confirmed == Gesture.SWIPE_UP
+                    and label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT)
+                    and timestamp_ms >= last_confirmed_ms + min(GESTURE_SWITCH_DELAY_MS, self.config.cooldown_ms)
+                    and stable_ms >= switch_stable_ms
+                    and self._candidate_motion_count >= 2
+                    and timestamp_ms - self._candidate_horizontal_motion_at <= RECENT_GESTURE_MOTION_GRACE_MS
+                )
+                if not horizontal_after_up:
+                    return None
         if regular_ready or supported_right_ready:
             self._blocked_until_ms = timestamp_ms + self.config.cooldown_ms
+            self._last_confirmed = label
+            self._zoom_reacquired_after_throw = False
+            self.confirmed_from_aperture = aperture_supported
+            self.confirmed_horizontal_after_up = horizontal_after_up
+            self._aperture_zoom_label = None
+            if label == Gesture.ZOOM_IN and expected_zoom == Gesture.ZOOM_IN:
+                self._aperture_zoom_label = Gesture.ZOOM_OUT
+                self._aperture_deadline_ms = timestamp_ms + ZOOM_APERTURE_TIMEOUT_MS
+            if label in ZOOM_GESTURES and self.config.zoom_rearm_hold_ms is not None:
+                self._last_zoom = label
+                self._zoom_hold_since_ms = None
+                self._zoom_reverse_ready = False
             if label == Gesture.SWIPE_RIGHT and self.config.right_motion_min_displacement > 0:
                 self._right_release_pending = True
                 self._right_release_since_ms = None
@@ -122,6 +349,14 @@ def send_gesture_action(gesture: Gesture, scroll_steps: int) -> str:
     if gesture == Gesture.SWIPE_RIGHT:
         pyautogui.press("right")
         return "NEXT SLIDE"
+
+    if gesture == Gesture.ZOOM_IN:
+        pyautogui.hotkey("ctrl", "-")
+        return "ZOOM OUT"
+
+    if gesture == Gesture.ZOOM_OUT:
+        pyautogui.hotkey("ctrl", "=")
+        return "ZOOM IN"
 
     wheel_delta = scroll_steps * 120 if sys.platform == "win32" else scroll_steps
 

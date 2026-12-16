@@ -9,6 +9,9 @@ if errorlevel 1 (
 set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
 set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
 set "IPN_CONFIG=configs/ipn_hands_candidate.json"
+set "ZOOM_CONFIG=configs/ipn_hands_zoom7.json"
+set "STREAM_CONFIG=configs/ipn_hands_stream7.json"
+set "CONTINUOUS_CONFIG=configs/ipn_hands_continuous7.json"
 set "LEGACY_CONFIG=configs/legacy.json"
 
 if not exist "%PYTHON_EXE%" (
@@ -24,72 +27,75 @@ if not exist "%PYTHON_EXE%" (
 if not "%~1"=="" goto CLI_MODE
 
 :MENU
+set "RETURN_MENU=MENU"
 echo.
-echo ============================================================
-echo   HAND-TRACKING - IPN HANDS
-echo ============================================================
-echo   [1] Chay ung vien IPN (Control OFF)
-echo   [2] Nghiem thu webcam IPN (ghi log JSONL)
-echo   [3] Xem truoc camera va landmark
-echo   [4] Kiem tra cau hinh ung vien IPN
-echo   [5] Kiem tra du lieu train/validation cua ung vien IPN
-echo   [6] Chay kiem thu tu dong
-echo   [7] Demo legacy (Control OFF)
+echo   HAND TRACKING - IPN HANDS
+echo   [1] Chay nhan dien IPN (Throw va Zoom)
+echo   [2] Xem truoc camera
+echo   [3] Tuy chon nang cao
 echo   [0] Thoat
-echo ============================================================
-choice /c 12345670 /n /m "Chon chuc nang (0-7): "
+choice /c 1230 /n /m "Chon: "
 set "CHOICE=%ERRORLEVEL%"
-if "%CHOICE%"=="1" goto DO_IPN
-if "%CHOICE%"=="2" goto DO_IPN_EVALUATION
-if "%CHOICE%"=="3" goto DO_PREVIEW
-if "%CHOICE%"=="4" goto DO_CHECK
-if "%CHOICE%"=="5" goto DO_DATASET_CHECK
-if "%CHOICE%"=="6" goto DO_TEST
-if "%CHOICE%"=="7" goto DO_LEGACY
+if "%CHOICE%"=="1" goto DO_STREAM_EVALUATION
+if "%CHOICE%"=="2" goto DO_PREVIEW
+if "%CHOICE%"=="3" goto ADVANCED
 set "EXIT_CODE=0"
 if "%CHOICE%"=="255" set "EXIT_CODE=1"
 goto FINISH
 
-:DO_IPN
-"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" run
-goto MENU_RESULT
+:ADVANCED
+set "RETURN_MENU=ADVANCED"
+echo.
+echo   TUY CHON NANG CAO
+echo   [1] IPN 7 lop - mo hinh luong lien tuc
+echo   [2] IPN 5 lop - nghiem thu webcam
+echo   [3] IPN 7 lop - mo hinh doi chung
+echo   [4] Demo legacy
+echo   [5] Chay kiem thu tu dong
+echo   [0] Quay lai
+choice /c 123450 /n /m "Chon: "
+set "CHOICE=%ERRORLEVEL%"
+if "%CHOICE%"=="1" goto DO_CONTINUOUS_EVALUATION
+if "%CHOICE%"=="2" goto DO_IPN_EVALUATION
+if "%CHOICE%"=="3" goto DO_ZOOM_EVALUATION
+if "%CHOICE%"=="4" goto DO_LEGACY
+if "%CHOICE%"=="5" goto DO_TEST
+if "%CHOICE%"=="6" goto MENU
+set "EXIT_CODE=0"
+if "%CHOICE%"=="255" set "EXIT_CODE=1"
+goto FINISH
 
 :DO_IPN_EVALUATION
-set "EVALUATION_LOG=experiments\ipn_hands\realtime\ipn_%RANDOM%_%RANDOM%.jsonl"
-if exist "%EVALUATION_LOG%" goto DO_IPN_EVALUATION
+set "EVAL_CONFIG=%IPN_CONFIG%"
+set "LOG_PREFIX=ipn"
+goto LOGGED_IPN
+
+:DO_ZOOM_EVALUATION
+set "EVAL_CONFIG=%ZOOM_CONFIG%"
+set "LOG_PREFIX=ipn_zoom7"
+goto LOGGED_IPN
+
+:DO_STREAM_EVALUATION
+set "EVAL_CONFIG=%STREAM_CONFIG%"
+set "LOG_PREFIX=ipn_stream7"
+goto LOGGED_IPN
+
+:DO_CONTINUOUS_EVALUATION
+set "EVAL_CONFIG=%CONTINUOUS_CONFIG%"
+set "LOG_PREFIX=ipn_continuous7"
+
+:LOGGED_IPN
+set "EVALUATION_LOG=experiments\ipn_hands\realtime\%LOG_PREFIX%_%RANDOM%_%RANDOM%.jsonl"
+if exist "%EVALUATION_LOG%" goto LOGGED_IPN
 echo.
 echo Log phien thu: "%CD%\%EVALUATION_LOG%"
 echo Dung ten file bo duoi .jsonl lam session_id trong mau CSV.
 echo Control OFF khi khoi dong. F8 bat/tat dieu khien. F9 thoat.
-"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" run --evaluation-log "%EVALUATION_LOG%"
+"%PYTHON_EXE%" -m hand_tracking --config "%EVAL_CONFIG%" run --evaluation-log "%EVALUATION_LOG%"
 goto MENU_RESULT
 
 :DO_PREVIEW
-"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" preview
-goto MENU_RESULT
-
-:DO_CHECK
-"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" check
-goto MENU_RESULT
-
-:DO_DATASET_CHECK
-echo.
-echo   [1] Train
-echo   [2] Validation
-echo   [0] Quay lai
-choice /c 120 /n /m "Chon tap du lieu: "
-set "CHOICE=%ERRORLEVEL%"
-if "%CHOICE%"=="1" goto CHECK_TRAIN
-if "%CHOICE%"=="2" goto CHECK_VALIDATION
-if "%CHOICE%"=="255" goto MENU_RESULT
-goto MENU
-
-:CHECK_TRAIN
-"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" dataset-check --split train
-goto MENU_RESULT
-
-:CHECK_VALIDATION
-"%PYTHON_EXE%" -m hand_tracking --config "%IPN_CONFIG%" dataset-check --split validation
+"%PYTHON_EXE%" -m hand_tracking --config "%STREAM_CONFIG%" preview
 goto MENU_RESULT
 
 :DO_TEST
@@ -104,7 +110,7 @@ goto MENU_RESULT
 if errorlevel 1 echo [ERROR] Lenh ket thuc voi ma %ERRORLEVEL%.
 echo.
 pause
-goto MENU
+goto %RETURN_MENU%
 
 :CLI_MODE
 if /i "%~1"=="test" goto CLI_TEST

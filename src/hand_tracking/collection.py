@@ -80,9 +80,11 @@ def collect_clips(config: ProjectConfig, session_id: str, split: str, count: int
         raise ValueError("countdown_seconds must be finite and non-negative.")
     if max_frames is not None and max_frames < 1:
         raise ValueError("max_frames must be positive.")
-    labels = list(Gesture) if labels is None else [Gesture(label) for label in labels]
+    labels = list(_INSTRUCTIONS) if labels is None else [Gesture(label) for label in labels]
     if not labels or len(set(labels)) != len(labels):
         raise ValueError("Select at least one label, without duplicates.")
+    if any(label not in _INSTRUCTIONS for label in labels):
+        raise ValueError("Manual collection only supports the original five classes.")
     store = DatasetStore(config, session_id, split)
     counts = store.counts()
     saved = rejected = frames = 0

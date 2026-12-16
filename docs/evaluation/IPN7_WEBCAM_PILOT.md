@@ -1,0 +1,43 @@
+# Thử webcam cho IPN HandS 7 lớp
+
+Phiên thử sơ bộ gồm **60 lượt**, chia đều cho bốn hướng Throw và hai cử chỉ Zoom, cùng **5 phút nền**. Mỗi lượt có một nhãn dự kiến và hai mốc bấm tay. Dùng cùng khoảng cách, ánh sáng, góc máy và tay thuận khi so sánh hai cấu hình. Ghi các điều kiện này trong báo cáo. Kết quả một người mô tả phiên thử đó. Nghiệm thu cần các phiên độc lập theo [roadmap](REALTIME_EVALUATION.md#protocol-cần-chạy).
+
+## Thu phiên thử
+
+1. Mở [run.bat](../../run.bat), chọn **1** cho bản xác nhận nhanh. Trong **3 · Tùy chọn nâng cao**, chọn **1** cho mô hình luồng liên tục hoặc **3** cho bản đối chứng 7 lớp. Giữ **Control OFF** trong toàn bộ phiên. Đợi cửa sổ camera hiện, đưa một tay vào khung hình rồi mở PowerShell thứ hai từ thư mục dự án.
+2. Dán đường dẫn log mà menu in ra vào biến `$log`. Chạy các lệnh sau để tự đánh dấu và lưu CSV riêng trên ổ D.
+
+```powershell
+$log = 'D:\duong-dan\ipn_stream7_123_456.jsonl'
+$root = 'D:\DataApp\DevCache\hand-tracking\webcam-ipn7'
+$id = [IO.Path]::GetFileNameWithoutExtension($log)
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+$markers = Join-Path $root "$id-trials.csv"
+$report = Join-Path $root "$id-report.json"
+.\.venv\Scripts\python.exe scripts/webcam_trials.py mark --log $log --markers $markers
+```
+
+3. Giữ tay thực hiện cử chỉ trong tầm camera. Bấm Enter bằng tay còn lại, làm một động tác được yêu cầu rồi bấm Enter ngay khi kết thúc. Công cụ để nghỉ 2 giây giữa các lượt. Khi thử nền, giữ tay trong khung hình ở một phần thời gian và thêm cử động nhẹ hoặc rung nhẹ ở phần còn lại, theo cách giống nhau ở mỗi cấu hình.
+4. Khi công cụ báo đã lưu CSV, đợi khoảng một giây rồi bấm **F9** để đóng webcam. Chạy lệnh chấm trong cùng cửa sổ PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/webcam_trials.py score --log $log --markers $markers --output $report
+```
+
+## Thử hai cử chỉ nối tiếp
+
+Giữ tay trong khung hình và thử **Throw trái → Throw lên** liền nhau. Với Zoom ở mục **1**, thử mở rồi chụm ngón ngay để kiểm tra rằng chuyển động quay về không tạo thêm lệnh. Sau đó thử mở, giữ yên ngón tại chỗ khoảng nửa giây, rồi chụm để ra lệnh ngược. Giữ Control OFF và xem các sự kiện `gesture_confirmed` trong JSONL trước khi thử gửi lệnh lên ứng dụng.
+
+Mục **1** có thể xác nhận hai hướng Throw nối tiếp dù mô hình chưa dự đoán `BACKGROUND` ở giữa. Khi nhãn mới xuất hiện sau 500 ms, bộ lọc yêu cầu ít nhất hai dự đoán có chuyển động đúng hướng và bằng chứng gần đây trong khoảng đổi hướng tối đa 1.450 ms. Lặp cùng một cử chỉ vẫn qua kiểm tra nhả động tác.
+
+Với `ZIN`, mở khoảng cách giữa ngón cái với ngón trỏ hoặc ngón giữa. Với `ZOT`, chụm các ngón lại. Sau khi xác nhận một chiều, mục **1** cần quan sát ngón giữ yên ít nhất 225 ms rồi có chuyển động mới để xác nhận chiều ngược. Người thử có thể giữ nguyên dáng tay ở cuối động tác, không cần đưa tay về `Non-gesture`. Màn hình dùng `Now` cho dự đoán hoặc trạng thái hiện tại và `Last confirmed` cho cử chỉ đã được xác nhận gần nhất. JSONL lưu nhãn thô trong `frame.prediction.label` và trạng thái chờ giữ ngón trong `frame.prediction.zoom_reverse_needs_hold`.
+
+Sau một `ZIN` đã xác nhận và khoảng giữ ngón, mục **1** dùng ngưỡng 0,85 cho nhịp chụm mới có dấu hiệu chuyển động gần đây. Nhịp chụm cần ít nhất hai dự đoán có chuyển động và đủ thời gian ổn định. Khung cuối có thể được tính khi ngón vừa dừng để hoàn tất một nhịp chụm đã bắt đầu.
+
+## Đọc kết quả
+
+- `per_gesture` ghi số lượt thử, đúng, bỏ sót, nhầm và số xác nhận lặp theo lớp. Cửa sổ chấm bắt đầu tại mốc bắt đầu lượt và kết thúc 500 ms sau mốc kết thúc. Xác nhận đầu tiên khớp nhãn thì tính đúng. Không có xác nhận thì bỏ sót. Xác nhận đầu tiên thuộc nhãn khác thì tính nhầm. Cùng một nhãn xuất hiện thêm trong lượt thì cộng vào số lặp.
+- `background_confirmations_per_minute` tính kích hoạt nhầm trên khoảng nền đã đánh dấu. `confirmations_between_trials` ghi các xác nhận ngoài các khoảng chấm. Chọn một tên phiên riêng cho mỗi lần lặp để giữ được cả hai báo cáo.
+- Mốc bấm tay cho biết khoảng chấm gần đúng. Các số này mô tả xác nhận của bộ lọc ở Control OFF. Kiểm tra lệnh thật như chuyển slide, cuộn hoặc Zoom ở một phiên Control ON riêng và đối chiếu `action_dispatched`.
+
+Theo quy ước của đồ án, cử chỉ **ZIN** gửi lệnh **thu nhỏ** và **ZOT** gửi lệnh **phóng to**. [Lệnh và checkpoint](../research/CHECKPOINTS.md#ipn-hands-7-lớp)

@@ -80,8 +80,11 @@ Invoke-WebRequest -Uri $modelUrl -OutFile (Join-Path $modelDir 'hand_landmarker.
 
 Chạy `run.bat` để mở menu. Chế độ nhận diện cần checkpoint LSTM đúng với cấu hình. Dữ liệu, checkpoint và log của từng phiên được lưu cục bộ. [Vị trí checkpoint](docs/research/CHECKPOINTS.md)
 
-- **Menu 1 · Ứng viên IPN HandS.** Dùng checkpoint E4 seed 42 từ quy trình huấn luyện bên dưới. Chọn **menu 2** để ghi log thử webcam. [Quy trình nghiệm thu](docs/evaluation/REALTIME_EVALUATION.md)
-- **Menu 7 · Demo legacy.** Dùng checkpoint `models/checkpoints/legacy/gesture_lstm.pt` huấn luyện trên dữ liệu tự thu. Lệnh trực tiếp là `.\run.bat run`. [Hướng dẫn thu dữ liệu legacy](docs/data/COLLECTION.md)
+- **1 · Chạy nhận diện IPN.** Dùng bản xác nhận nhanh 7 lớp cho bốn hướng Throw, hai cử chỉ Zoom và nền. Ghi log JSONL và khởi động ở Control OFF. [So sánh validation](docs/research/CHECKPOINTS.md#ứng-viên-xác-nhận-nhanh-7-lớp)
+- **2 · Xem trước camera.** Hiển thị camera và điểm mốc bàn tay.
+- **3 · Tùy chọn nâng cao.** Chạy mô hình huấn luyện theo luồng liên tục, nghiệm thu IPN 5 lớp, chạy bản đối chứng 7 lớp, mở demo legacy hoặc chạy kiểm thử. [Hướng dẫn thử webcam](docs/evaluation/IPN7_WEBCAM_PILOT.md)
+
+Theo quy ước của đồ án, `ZIN – Zoom in` thu nhỏ (`Ctrl+-`), còn `ZOT – Zoom out` phóng to (`Ctrl+=`) trong ứng dụng đang nhận phím.
 
 ```powershell
 $ipnConfig = "configs/ipn_hands_candidate.json"

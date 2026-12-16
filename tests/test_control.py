@@ -14,6 +14,7 @@ class RightMotionGateTests(unittest.TestCase):
         self.gate = GestureGate(SimpleNamespace(
             confidence_threshold=0.98, stable_ms=150, min_predictions=3,
             cooldown_ms=1000, background_ms=300,
+            gesture_switch_stable_ms=None,
             up_motion_min_displacement=0.0,
             right_motion_min_displacement=0.04,
             right_motion_confidence_threshold=0.9, right_motion_stable_ms=75,
@@ -98,6 +99,32 @@ class RightMotionGateTests(unittest.TestCase):
 
 
 class SlideNavigationTests(unittest.TestCase):
+    def test_vertical_throws_send_opposite_scroll_directions(self):
+        for label, delta, action in (
+            (Gesture.SWIPE_UP, 360, "SCROLL UP"),
+            (Gesture.SWIPE_DOWN, -360, "SCROLL DOWN"),
+        ):
+            with self.subTest(label=label):
+                scroll = Mock()
+                with (
+                    patch.dict(sys.modules, {"pyautogui": SimpleNamespace(scroll=scroll)}),
+                    patch("hand_tracking.control.sys.platform", "win32"),
+                ):
+                    self.assertEqual(send_gesture_action(label, scroll_steps=3), action)
+                scroll.assert_called_once_with(delta)
+
+    def test_zoom_gestures_send_the_requested_inverted_shortcuts(self):
+        for label, key, action in (
+            ("ZOOM_IN", "-", "ZOOM OUT"),
+            ("ZOOM_OUT", "=", "ZOOM IN"),
+        ):
+            with self.subTest(label=label):
+                hotkey = Mock()
+                with patch.dict(sys.modules, {"pyautogui": SimpleNamespace(hotkey=hotkey)}):
+                    result = send_gesture_action(Gesture[label], scroll_steps=3)
+                hotkey.assert_called_once_with("ctrl", key)
+                self.assertEqual(result, action)
+
     def test_horizontal_swipes_send_matching_arrow_keys(self):
         for gesture, key, action in (
             (Gesture.SWIPE_LEFT, "left", "PREV SLIDE"),

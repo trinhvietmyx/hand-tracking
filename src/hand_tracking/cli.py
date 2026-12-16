@@ -62,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     train.add_argument("--threads", type=int, default=2)
     train.add_argument("--patience", type=int, default=5)
     train.add_argument("--min-delta", type=float, default=1e-4)
-    commands.add_parser("evaluate", help="Evaluate the trained model on held-out test clips.")
+    evaluate = commands.add_parser("evaluate", help="Evaluate the trained model on validation or held-out test clips.")
+    evaluate.add_argument("--split", choices=("validation", "test"), default="test")
     download = commands.add_parser("ipn-download", help="Download checksum-pinned official IPN HandS annotations and landmarks.")
     download.add_argument("--include-mphands", action="store_true",
                           help="Also download the official MediaPipe Hands predictions archive (375 MB).")
@@ -124,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from .evaluation import evaluate_model
 
-            summary = evaluate_model(config)
+            summary = evaluate_model(config, split=arguments.split)
         except ImportError as error:
             print(f"Missing evaluation dependency: {error}. Install PyTorch in the project environment.", file=sys.stderr)
             return 2
@@ -201,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
                 X, y, rows = load_split(config, arguments.split)
                 counts = Counter(y.tolist())
                 summary = {"status": "valid", "split": arguments.split, "samples": len(y),
-                           "input_shape": list(X.shape), "counts": {name: counts[index] for index, name in enumerate(CLASS_NAMES)},
+                           "input_shape": list(X.shape), "counts": {name: counts[index] for index, name in enumerate(config.class_names)},
                            "sessions": sorted({row["session_id"] for row in rows})}
         except ImportError as error:
             print(f"Missing vision dependency: {error}. Install with: python -m pip install -e '.[vision]'", file=sys.stderr)
@@ -243,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
         "project_root": str(config.project_root),
         "input_shape": [config.sequence_length, config.feature_dim],
         "sample_rate_hz": config.sample_rate_hz,
-        "class_names": CLASS_NAMES,
+        "class_names": config.class_names,
         "control_enabled": config.control_enabled,
         "paths": paths,
         "resources": {
