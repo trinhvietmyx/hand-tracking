@@ -118,6 +118,15 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(text, footer)
         self.assertLessEqual(x + width, config.frame_width)
 
+    def test_stream_preview_replaces_sample_counters_with_controls(self):
+        config = load_config(CONFIG.with_name("ipn_hands_stream7.json"))
+        image = np.zeros((config.frame_height, config.frame_width, 3), dtype=np.uint8)
+        observation = landmarks.HandObservation(None, 0, None, "no_hand")
+        with patch.object(app.cv2, "putText") as draw_text:
+            app.draw_preview(image, observation, "no_hand", 0, config, fps=20, footer="Control OFF")
+        self.assertEqual([item.args[1] for item in draw_text.call_args_list],
+                         ["Show one hand | F8 control | F9 exit", "Control OFF"])
+
 
 if __name__ == "__main__":
     unittest.main()

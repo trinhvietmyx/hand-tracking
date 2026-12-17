@@ -74,6 +74,108 @@ def clear_horizontal_wrist_motion(
     )
 
 
+def horizontal_throw_flick(sequence: np.ndarray, gesture: Gesture, sample_rate_hz: int) -> bool:
+    """Look for a horizontal stroke that finishes with the fingers pointing along it."""
+    recent = sequence[-(math.floor(0.450 * sample_rate_hz) + 1):]
+    if len(recent) < 5 or gesture not in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
+        return False
+    direction = -1 if gesture == Gesture.SWIPE_LEFT else 1
+    points = recent[:, :42].reshape(-1, 21, 2)
+    tips = points[:, [8, 12, 16, 20]].mean(axis=1)
+    palm = points[:, [5, 9, 13, 17]].mean(axis=1)
+    reach = tips - palm
+    end = np.median(reach[-2:], axis=0)
+    if direction * end[0] < max(0.80, 1.5 * abs(end[1])):
+        return False
+    if _wrist_moving_horizontally(recent[:, -2:], 0.065, direction=direction):
+        return True
+    # Sideways wrist rotation can move the fingertips farther than the wrist.
+    for start in range(len(reach) - 4):
+        dx, dy = end - np.median(reach[start:start + 2], axis=0)
+        travel = np.abs(np.diff(reach[start:, 0])).sum()
+        if direction * dx >= max(1.20, 1.5 * abs(dy), 0.70 * travel):
+            return True
+    return False
+
+
+def throw_motion_support(sequence: np.ndarray, gesture: Gesture, sample_rate_hz: int) -> bool:
+    """Check a recent rightward wrist stroke or directional turn of the fingers."""
+    if gesture not in (Gesture.SWIPE_RIGHT, Gesture.SWIPE_DOWN):
+        return False
+    recent = sequence[-(math.floor(0.550 * sample_rate_hz) + 1):]
+    if len(recent) < 5:
+        return False
+    wrist = recent[:, -2:]
+    if gesture == Gesture.SWIPE_RIGHT:
+        dx, dy = np.median(wrist[-2:], axis=0) - np.median(wrist[:2], axis=0)
+        travel = np.abs(np.diff(wrist[:, 0])).sum()
+        if dx >= max(0.06, 1.3 * abs(dy), 0.60 * travel):
+            return True
+    if np.linalg.norm(np.ptp(wrist, axis=0)) > 0.125:
+        return False
+
+    axis = 0 if gesture == Gesture.SWIPE_RIGHT else 1
+    points = recent[:, :42].reshape(-1, 21, 2)
+    tips = points[:, [8, 12, 16, 20]].mean(axis=1)
+    palm = points[:, [5, 9, 13, 17]].mean(axis=1)
+    end_direction = np.median((tips - palm)[-2:], axis=0)
+    if end_direction[axis] < max(0.12, 0.70 * abs(end_direction[1 - axis])):
+        return False
+    end = np.median(tips[-2:], axis=0)
+    for start in range(len(tips) - 4):
+        delta = end - np.median(tips[start:start + 2], axis=0)
+        travel = np.abs(np.diff(tips[start:, axis])).sum()
+        if delta[axis] >= max(1.20, 1.25 * abs(delta[1 - axis]), 0.65 * travel):
+            return True
+    return False
+
+
+def vertical_throw_flick(sequence: np.ndarray, gesture: Gesture, sample_rate_hz: int) -> bool:
+    """Check for a quick extension from folded fingers into a vertical Throw."""
+    if gesture not in (Gesture.SWIPE_UP, Gesture.SWIPE_DOWN):
+        return False
+    recent = sequence[-(math.floor(0.450 * sample_rate_hz) + 1):]
+    if len(recent) < 5:
+        return False
+    direction = -1 if gesture == Gesture.SWIPE_UP else 1
+    points = recent[:, :42].reshape(-1, 21, 2)
+    palm = points[:, [5, 9, 13, 17]]
+    middle = points[:, [6, 10, 14, 18]]
+    distal = points[:, [7, 11, 15, 19]]
+    tips = points[:, [8, 12, 16, 20]]
+    reach = tips - palm
+    reach_length = np.linalg.norm(reach, axis=2)
+    finger_length = (
+        np.linalg.norm(middle - palm, axis=2) + np.linalg.norm(distal - middle, axis=2)
+        + np.linalg.norm(tips - distal, axis=2)
+    )
+    straightness = (reach_length / np.maximum(finger_length, 1e-6)).mean(axis=1)
+    tip_x, tip_y = reach.mean(axis=1).T
+    along = direction * tip_y
+    tip_min = 0.70 if direction < 0 else 1.10
+    if np.any(along[-2:] < np.maximum(tip_min, 1.3 * np.abs(tip_x[-2:]))) or np.any(straightness[-2:] < 0.92):
+        return False
+    if direction < 0:
+        wrist = recent[:, -2:]
+        dx, dy = np.median(wrist[-2:], axis=0) - np.median(wrist[:2], axis=0)
+        if dy >= max(0.02, 1.2 * abs(dx)):
+            return False
+        thumb_reach = np.linalg.norm(points[-2:, 4] - points[-2:, 5], axis=1)
+        palm_width = np.linalg.norm(points[-2:, 17] - points[-2:, 5], axis=1)
+        if np.any(thumb_reach > 0.88 * palm_width):
+            return False
+    folded = (reach_length.mean(axis=1) <= 0.66) & (straightness <= 0.76)
+    for index in np.flatnonzero(folded[:-3] & folded[1:-2]):
+        start = index + 1
+        stroke = along[start:]
+        progress = float(stroke[-2:].mean() - stroke[0])
+        sideways = abs(float(tip_x[-2:].mean() - tip_x[start]))
+        wrist = np.linalg.norm(np.ptp(recent[start:, -2:], axis=0))
+        if progress >= max(0.80, 1.2 * sideways, 0.68 * np.abs(np.diff(stroke)).sum()) and wrist <= 0.12:
+            return True
+    return False
+
+
 def wrist_up_motion(
     sequence: np.ndarray, min_displacement: float, sample_rate_hz: int, *, check_steady: bool = False,
 ) -> tuple[bool, bool]:
@@ -179,20 +281,24 @@ def has_recent_gesture_motion(sequence: np.ndarray, gesture: Gesture, sample_rat
 class SequenceBuffer:
     """Sample an observed trajectory onto a fixed grid without future frames.
 
-    push returns [length,44] only when a new grid sample completes/updates a
-    full sequence. Short gaps are interpolated once both endpoints arrive.
+    push returns [length,44] when a new grid sample leaves enough samples for
+    inference. Opt-in startup windows repeat the first sample on the left.
+    Short gaps are interpolated once both endpoints arrive.
     Only consecutive valid observations can use the extra time for a late frame.
     """
 
     def __init__(
         self, length: int = 30, sample_rate_hz: int = 20, max_gap_ms: int = 100,
-        *, valid_frame_gap_grace_ms: int = 0,
+        *, valid_frame_gap_grace_ms: int = 0, min_samples: int | None = None,
     ):
         if length < 1 or sample_rate_hz <= 0 or max_gap_ms <= 0:
             raise ValueError("Length, sample rate and maximum gap must be positive.")
         if valid_frame_gap_grace_ms < 0:
             raise ValueError("Valid-frame gap grace must be non-negative.")
+        if min_samples is not None and (type(min_samples) is not int or not 1 <= min_samples <= length):
+            raise ValueError("Minimum samples must be an integer between one and the sequence length.")
         self.length = length
+        self.min_samples = length if min_samples is None else min_samples
         self._step_ms = 1000.0 / sample_rate_hz
         self._max_gap_ms = max_gap_ms
         self._valid_frame_gap_grace_ms = valid_frame_gap_grace_ms
@@ -252,6 +358,10 @@ class SequenceBuffer:
         self._previous_time = timestamp_ms
         self._previous_vector = vector.copy()
         self._missed_observation = False
-        if added and self.size == self.length:
-            return np.stack(self._samples)
-        return None
+        if not added or self.size < self.min_samples:
+            return None
+        sequence = np.stack(self._samples)
+        if self.size < self.length:
+            padding = np.repeat(sequence[:1], self.length - self.size, axis=0)
+            sequence = np.concatenate((padding, sequence))
+        return sequence

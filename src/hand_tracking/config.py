@@ -48,10 +48,14 @@ class ProjectConfig:
     right_motion_min_displacement: float = 0.0
     right_motion_confidence_threshold: float = 0.90
     right_motion_stable_ms: int = 75
+    throw_motion_assist: bool = False
     ipn_stream_training: bool = False
     ipn_continuous_training: bool = False
     bridge_tracking_gap: bool = False
     valid_frame_gap_grace_ms: int = 0
+    startup_min_samples: int | None = None
+    startup_confidence_threshold: float = 0.996
+    finger_volume_stream: bool = False
     zoom_in_motion_confidence_threshold: float | None = None
     zoom_in_recent_motion_confidence_threshold: float | None = None
     zoom_out_recent_motion_confidence_threshold: float | None = None
@@ -103,6 +107,7 @@ def load_config(path: str | Path) -> ProjectConfig:
     values.setdefault("right_motion_confidence_threshold", 0.90)
     values.setdefault("right_motion_stable_ms", 75)
     values.setdefault("valid_frame_gap_grace_ms", 0)
+    values.setdefault("startup_confidence_threshold", 0.996)
     optional_unit_values = (
         "zoom_in_motion_confidence_threshold", "up_motion_confidence_threshold",
         "zoom_in_recent_motion_confidence_threshold", "zoom_out_recent_motion_confidence_threshold",
@@ -111,14 +116,15 @@ def load_config(path: str | Path) -> ProjectConfig:
     )
     optional_positive_ints = (
         "gesture_switch_stable_ms", "late_switch_motion_predictions",
-        "zoom_rearm_hold_ms", "zoom_reacquire_ms",
+        "zoom_rearm_hold_ms", "zoom_reacquire_ms", "startup_min_samples",
     )
     for name in (*optional_unit_values, *optional_positive_ints):
         values.setdefault(name, None)
     if values["landmark_source"] not in ("ground_truth", "mediapipe_hands"):
         raise ConfigError("landmark_source must be ground_truth or mediapipe_hands.")
     for option in ("relative_wrist", "mirror_training", "ipn_stream_training",
-                   "ipn_continuous_training", "bridge_tracking_gap", "zoom_aperture_fallback"):
+                   "ipn_continuous_training", "bridge_tracking_gap", "zoom_aperture_fallback",
+                   "throw_motion_assist", "finger_volume_stream"):
         values.setdefault(option, False)
         if type(values[option]) is not bool:
             raise ConfigError(f"{option} must be a boolean.")
@@ -148,6 +154,8 @@ def load_config(path: str | Path) -> ProjectConfig:
         value = values[name]
         if value is not None and (type(value) is not int or value <= 0):
             raise ConfigError(f"{name} must be a positive integer or null.")
+    if values["startup_min_samples"] is not None and values["startup_min_samples"] > values["sequence_length"]:
+        raise ConfigError("startup_min_samples cannot exceed sequence_length.")
     if type(values["camera_index"]) is not int or values["camera_index"] < 0:
         raise ConfigError("camera_index must be a non-negative integer.")
     if type(values["valid_frame_gap_grace_ms"]) is not int or values["valid_frame_gap_grace_ms"] < 0:
@@ -163,6 +171,8 @@ def load_config(path: str | Path) -> ProjectConfig:
         supported_classes.add(len(ZOOM_CLASS_NAMES))
     if values["num_classes"] not in supported_classes:
         raise ConfigError("num_classes must be 5, or 7 for IPN HandS with Zoom.")
+    if values["finger_volume_stream"] and values["num_classes"] != len(ZOOM_CLASS_NAMES):
+        raise ConfigError("finger_volume_stream requires the seven-class IPN HandS model.")
     if values["zoom_aperture_fallback"] and (
         values["num_classes"] != len(ZOOM_CLASS_NAMES)
         or values["zoom_reacquire_ms"] is None or values["zoom_rearm_hold_ms"] is None
@@ -177,7 +187,8 @@ def load_config(path: str | Path) -> ProjectConfig:
     ):
         raise ConfigError("ipn_continuous_training requires IPN HandS streaming with MediaPipe Hands.")
 
-    for name in ("confidence_threshold", "right_motion_confidence_threshold", *optional_unit_values):
+    for name in ("confidence_threshold", "right_motion_confidence_threshold", "startup_confidence_threshold",
+                 *optional_unit_values):
         value = values[name]
         if name in optional_unit_values and value is None:
             continue

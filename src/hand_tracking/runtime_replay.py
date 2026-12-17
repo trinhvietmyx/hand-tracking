@@ -13,11 +13,14 @@ from zipfile import ZipFile
 
 from .control import GestureGate
 from .dataset import load_split
+from .down_flick import DownFlickStream
 from .features import (
-    clear_horizontal_wrist_motion, has_recent_gesture_motion, wrist_is_stationary, wrist_moving_right,
+    clear_horizontal_wrist_motion, has_recent_gesture_motion, horizontal_throw_flick, throw_motion_support,
+    vertical_throw_flick, wrist_is_stationary, wrist_moving_right,
     wrist_up_motion, zoom_aperture_gesture, zoom_finger_motion, zoom_fingers_still,
 )
-from .ipn_hands import SOURCE_FPS, _segments, action_label, read_manifest, stream_windows
+from .finger_volume import FingerVolumeStream
+from .ipn_hands import SOURCE_FPS, _segments, action_label, frame_features, read_manifest, stream_window_samples
 from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verify_sources
 from .labels import CLASS_NAMES, Gesture, ZOOM_GESTURES
 from .model import load_gesture_model
@@ -224,8 +227,32 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
         if "no_hand" in step:
             gate.observe_hand_presence(timestamp_ms, no_hand=step["no_hand"])
             continue
-        if step.get("reset"):
+        finger_motion = step.get("finger_motion")
+        if finger_motion is not None or step.get("down_flick"):
+            confirmed = None
+            source = "finger_motion"
+            if finger_motion is not None:
+                confirmed = gate.confirm_finger_volume(Gesture[finger_motion], timestamp_ms)
+            if confirmed is None and step.get("down_flick"):
+                prediction = None
+                if "prediction" in step:
+                    prediction = Gesture[step["prediction"]], float(step["confidence"])
+                confirmed = gate.confirm_down_flick(timestamp_ms, prediction, strong=step.get("strong_down_flick", False))
+                source = "down_flick"
+            if confirmed is not None:
+                confirmations.append({
+                    "timestamp_ms": timestamp_ms,
+                    "gesture": confirmed.name,
+                    "confidence": None,
+                    "source": source,
+                    "horizontal_after_up": False,
+                    "actual_label": step.get("actual_label", "BACKGROUND"),
+                })
+                continue
+        if step.get("reset") or step.get("finger_check_only"):
             gate.update(None, 0.0, timestamp_ms)
+            continue
+        if "prediction" not in step:
             continue
         aperture_zoom = step.get("aperture_zoom")
         confirmed = gate.update(
@@ -240,6 +267,11 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
             zoom_fingers_still=step.get("zoom_fingers_still"),
             aperture_zoom=Gesture[aperture_zoom] if aperture_zoom is not None else None,
             clear_horizontal_motion=step.get("clear_horizontal_motion", False),
+            throw_motion_supported=step.get("throw_motion_supported", False),
+            startup_window=step.get("startup_window", False),
+            horizontal_flick=step.get("horizontal_flick", False),
+            vertical_flick=step.get("vertical_flick", False),
+            down_return=step.get("down_return", False),
         )
         if confirmed is not None:
             confirmations.append({
@@ -251,6 +283,33 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
                 "actual_label": step.get("actual_label", "BACKGROUND"),
             })
     return confirmations
+
+
+def _add_landmark_motion(stream, frames, video, timeline, config):
+    finger_stream = FingerVolumeStream() if config.finger_volume_stream else None
+    down_stream = DownFlickStream() if config.throw_motion_assist else None
+    active_hand = "Right" if video.split("_")[2] == "R" else "Left"
+    frame_steps = {step["timestamp_ms"]: step for step in stream if "no_hand" not in step}
+    for endpoint, target in enumerate(timeline, start=1):
+        timestamp_ms = (endpoint - 1) * 1000.0 / SOURCE_FPS
+        vector = frame_features(frames[f"{video}_{endpoint:06d}.jpg"], active_hand, mirror=config.mirror)
+        gesture = finger_stream.push(timestamp_ms, vector) if finger_stream is not None else None
+        down_flick = down_stream is not None and down_stream.push(timestamp_ms, vector)
+        if down_stream is not None and down_stream.returning and timestamp_ms in frame_steps:
+            frame_steps[timestamp_ms]["down_return"] = True
+        if gesture is not None or down_flick:
+            step = frame_steps.get(timestamp_ms)
+            if step is None:
+                step = {"timestamp_ms": timestamp_ms}
+                stream.append(step)
+            step["actual_label"] = Gesture(int(target)).name
+            if gesture is not None:
+                step["finger_motion"] = gesture.name
+            if down_flick:
+                step["down_flick"] = True
+                if down_stream.strong:
+                    step["strong_down_flick"] = True
+    stream.sort(key=lambda step: (step["timestamp_ms"], "no_hand" not in step))
 
 
 def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[int, int, int]],
@@ -279,13 +338,17 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
     if len(frames) != frame_count:
         raise ValueError(f"Landmark frame count differs for validation video {video}.")
     sequences, stream = [], []
-    for endpoint, sequence in stream_windows(frames, video, frame_count, config):
+    min_samples = config.startup_min_samples or config.sequence_length
+    for endpoint, sequence, sample_count in stream_window_samples(
+        frames, video, frame_count, config, min_samples=min_samples,
+    ):
         timestamp_ms = (endpoint - 1) * 1000.0 / SOURCE_FPS
         if sequence is None:
             stream.append({"timestamp_ms": timestamp_ms, "reset": True})
         else:
             stream.append({"timestamp_ms": timestamp_ms,
                            "sequence_index": len(sequences),
+                           "startup_window": sample_count < config.sequence_length,
                            "stationary_wrist": wrist_is_stationary(sequence, config.stationary_wrist_threshold),
                            "actual_label": Gesture(int(timeline[endpoint - 1])).name})
             sequences.append(sequence)
@@ -297,8 +360,6 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
                 no_hand = missing
                 stream.append({"timestamp_ms": (endpoint - 1) * 1000.0 / SOURCE_FPS, "no_hand": no_hand})
         stream.sort(key=lambda step: (step["timestamp_ms"], "no_hand" not in step))
-    del frames
-
     labels, confidences = [], []
     if sequences:
         inputs = np.stack(sequences)
@@ -326,7 +387,7 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
                 step["zoom_motion"], step["steady_finger_spread"] = zoom_finger_motion(
                     sequences[index], spreading=label == Gesture.ZOOM_IN,
                 )
-            if config.gesture_switch_stable_ms is not None:
+            if step["startup_window"] or config.gesture_switch_stable_ms is not None:
                 step["recent_gesture_motion"] = has_recent_gesture_motion(
                     sequences[index], label, config.sample_rate_hz,
                 )
@@ -334,12 +395,20 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
                 step["clear_horizontal_motion"] = clear_horizontal_wrist_motion(
                     sequences[index], label, config.sample_rate_hz, config.horizontal_after_up_min_displacement,
                 )
+            if config.throw_motion_assist and label in (Gesture.SWIPE_RIGHT, Gesture.SWIPE_DOWN):
+                step["throw_motion_supported"] = throw_motion_support(sequences[index], label, config.sample_rate_hz)
+            if config.throw_motion_assist and label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
+                step["horizontal_flick"] = horizontal_throw_flick(sequences[index], label, config.sample_rate_hz)
+            if config.throw_motion_assist and label in (Gesture.SWIPE_UP, Gesture.SWIPE_DOWN):
+                step["vertical_flick"] = vertical_throw_flick(sequences[index], label, config.sample_rate_hz)
             if config.zoom_rearm_hold_ms is not None:
                 step["zoom_fingers_still"] = zoom_fingers_still(sequences[index], config.sample_rate_hz)
-            if config.zoom_aperture_fallback and label == Gesture.BACKGROUND:
+            if config.zoom_aperture_fallback and label == Gesture.BACKGROUND and not step["startup_window"]:
                 aperture_zoom = zoom_aperture_gesture(sequences[index], config.sample_rate_hz)
                 if aperture_zoom is not None:
                     step["aperture_zoom"] = aperture_zoom.name
+    if config.finger_volume_stream or config.throw_motion_assist:
+        _add_landmark_motion(stream, frames, video, timeline, config)
     return events, stream, background_ms, {
         "frames": frame_count,
         "valid_mp_hands_sequences": len(sequences),
@@ -448,6 +517,9 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
         "runtime_gate": {
             "bridge_tracking_gap": config.bridge_tracking_gap,
             "valid_frame_gap_grace_ms": config.valid_frame_gap_grace_ms,
+            "startup_min_samples": config.startup_min_samples,
+            "startup_confidence_threshold": config.startup_confidence_threshold,
+            "finger_volume_stream": config.finger_volume_stream,
             "stable_ms": config.stable_ms,
             "min_predictions": config.min_predictions,
             "cooldown_ms": config.cooldown_ms,
@@ -459,6 +531,7 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
             "up_motion_min_displacement": config.up_motion_min_displacement,
             "up_motion_confidence_threshold": config.up_motion_confidence_threshold,
             "right_motion_min_displacement": config.right_motion_min_displacement,
+            "throw_motion_assist": config.throw_motion_assist,
             "right_motion_confidence_threshold": config.right_motion_confidence_threshold,
             "right_motion_stable_ms": config.right_motion_stable_ms,
             "zoom_in_motion_confidence_threshold": config.zoom_in_motion_confidence_threshold,

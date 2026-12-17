@@ -103,6 +103,136 @@ class ThresholdSelectionTests(unittest.TestCase):
 
 
 class GateReplayTests(unittest.TestCase):
+    def test_startup_requires_recent_motion_and_higher_confidence(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        burst = [{"timestamp_ms": time, "prediction": "SWIPE_LEFT", "confidence": 0.999,
+                  "recent_gesture_motion": True, "startup_window": True}
+                 for time in (0, 50, 100)]
+        without_motion = [{**row, "recent_gesture_motion": False} for row in burst]
+        without_confidence = [{**row, "confidence": 0.995} for row in burst]
+        self.assertEqual(replay_gate_stream(without_motion, config), [])
+        self.assertEqual(replay_gate_stream(without_confidence, config), [])
+        self.assertEqual([row["gesture"] for row in replay_gate_stream(burst, config)], ["SWIPE_LEFT"])
+
+    def test_throw_motion_support_only_accepts_stable_right_and_down_predictions(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        for label, score in (("SWIPE_RIGHT", 0.96), ("SWIPE_DOWN", 0.75)):
+            with self.subTest(label=label):
+                burst = [{"timestamp_ms": time, "prediction": label, "confidence": score,
+                          "stationary_wrist": True, "throw_motion_supported": True}
+                         for time in (0, 50, 100, 950, 1000, 1050)]
+                self.assertEqual(replay_gate_stream(burst, replace(config, throw_motion_assist=False)), [])
+                self.assertEqual(replay_gate_stream(burst[:2], config), [])
+                self.assertEqual(replay_gate_stream([{**row, "throw_motion_supported": False} for row in burst], config), [])
+                self.assertEqual(replay_gate_stream([{**row, "confidence": 0.60} for row in burst], config), [])
+                confirmed = replay_gate_stream(burst, config)
+                self.assertEqual([(row["timestamp_ms"], row["gesture"], row["confidence"]) for row in confirmed],
+                                 [(100, label, score)])
+
+    def test_assisted_right_needs_a_strong_final_prediction(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        evidence = [{"timestamp_ms": time, "prediction": "SWIPE_RIGHT", "confidence": score,
+                     "throw_motion_supported": True}
+                    for time, score in ((0, 0.88), (50, 0.98), (100, 0.94), (150, 0.87))]
+        self.assertEqual(replay_gate_stream(evidence, config), [])
+        final = {**evidence[-1], "timestamp_ms": 200, "confidence": 0.96}
+        result = replay_gate_stream(evidence + [final], config)
+        self.assertEqual([(row["timestamp_ms"], row["gesture"]) for row in result], [(200, "SWIPE_RIGHT")])
+
+    def test_horizontal_flick_confirms_quickly_only_with_confident_direction_evidence(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        for label in ("SWIPE_LEFT", "SWIPE_RIGHT"):
+            with self.subTest(label=label):
+                burst = [{"timestamp_ms": t, "prediction": label, "confidence": 0.985,
+                          "stationary_wrist": True, "horizontal_flick": True}
+                         for t in (0, 50, 100)]
+                self.assertEqual(replay_gate_stream(burst[:1], config), [])
+                self.assertEqual(replay_gate_stream([{**r, "horizontal_flick": False} for r in burst], config), [])
+                self.assertEqual(replay_gate_stream([{**r, "confidence": 0.96} for r in burst], config), [])
+                confirmed = replay_gate_stream(burst, config)
+                self.assertEqual([(r["timestamp_ms"], r["gesture"]) for r in confirmed], [(50, label)])
+
+    def test_strong_down_with_fresh_motion_can_follow_right_after_cooldown(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        right = [{"timestamp_ms": time, "prediction": "SWIPE_RIGHT", "confidence": 0.995,
+                  "rightward_motion": True} for time in (0, 50, 100)]
+        down = [{"timestamp_ms": time, "prediction": "SWIPE_DOWN", "confidence": score,
+                 "throw_motion_supported": True}
+                for time, score in ((2050, 0.86), (2100, 0.91), (2150, 0.995),
+                                    (4000, 0.995), (4050, 0.995), (4100, 0.995))]
+        weak = [{**row, "confidence": 0.96} for row in down]
+        self.assertEqual([row["gesture"] for row in replay_gate_stream(right + weak, config)], ["SWIPE_RIGHT"])
+        confirmed = replay_gate_stream(right + down, config)
+        self.assertEqual([(row["timestamp_ms"], row["gesture"]) for row in confirmed],
+                         [(100, "SWIPE_RIGHT"), (2150, "SWIPE_DOWN")])
+
+    def test_down_can_follow_left_or_up_when_background_never_confirms(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        for prior in ("SWIPE_LEFT", "SWIPE_UP"):
+            with self.subTest(prior=prior):
+                first = [{"timestamp_ms": t, "prediction": prior, "confidence": 0.995, "upward_motion": True}
+                         for t in (0, 50, 100)]
+                down = [{"timestamp_ms": t, "prediction": "SWIPE_DOWN", "confidence": 0.995,
+                         "throw_motion_supported": True} for t in (2000, 2050, 2100)]
+                stale = [{**r, "throw_motion_supported": False} for r in down]
+                self.assertEqual([r["gesture"] for r in replay_gate_stream(first + stale, config)], [prior])
+                result = replay_gate_stream(first + down, config)
+                self.assertEqual([(r["timestamp_ms"], r["gesture"]) for r in result],
+                                 [(100, prior), (2100, "SWIPE_DOWN")])
+
+    def test_repeated_down_requires_tracked_release_and_new_motion(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        held = [{"timestamp_ms": t, "prediction": "SWIPE_DOWN", "confidence": 0.995,
+                 "throw_motion_supported": True} for t in (0, 50, 100, 1000, 1050, 1100)]
+        lost = [{"timestamp_ms": t, "reset": True} for t in (1150, 1250, 1350, 1450)]
+        released = [{"timestamp_ms": t, "prediction": "BACKGROUND", "confidence": 0.90}
+                    for t in (1500, 1600, 1700, 1800)]
+        new = [{**r, "timestamp_ms": r["timestamp_ms"] + 2000} for r in held[:3]]
+        self.assertEqual([r["timestamp_ms"] for r in replay_gate_stream(held + lost + new, config)], [100])
+        self.assertEqual([r["timestamp_ms"] for r in replay_gate_stream(held + lost + released + new, config)],
+                         [100, 2100])
+
+    def test_landmark_down_flick_can_repeat_without_a_model_prediction(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        first = [{"timestamp_ms": t, "prediction": "SWIPE_DOWN", "confidence": 0.995}
+                 for t in (0, 50, 100)]
+        repeated = [{"timestamp_ms": t, "down_flick": True} for t in (400, 630, 1300, 5000)]
+        result = replay_gate_stream(first + repeated, config)
+        self.assertEqual([(r["timestamp_ms"], r["source"]) for r in result],
+                         [(100, "model"), (630, "down_flick"), (1300, "down_flick")])
+        self.assertEqual(replay_gate_stream(repeated, config), [])
+        clear_down = [{"timestamp_ms": 250, "down_flick": True, "strong_down_flick": True,
+                       "prediction": "SWIPE_UP", "confidence": 0.80}]
+        result = replay_gate_stream(clear_down, config)
+        self.assertEqual([(r["gesture"], r["source"]) for r in result], [("SWIPE_DOWN", "down_flick")])
+
+    def test_down_return_vetoes_stale_vertical_predictions_but_allows_the_next_down_flick(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        first = [{"timestamp_ms": t, "prediction": "SWIPE_DOWN", "confidence": 0.995}
+                 for t in (0, 50, 100)]
+        for stale_label in ("SWIPE_DOWN", "SWIPE_UP"):
+            with self.subTest(stale_label=stale_label):
+                returning = [{"timestamp_ms": t, "prediction": stale_label, "confidence": 0.998,
+                              "down_return": True, "throw_motion_supported": True,
+                              "upward_motion": True, "strong_upward_motion": True}
+                             for t in (1250, 1300, 1350, 1400)]
+                new = {"timestamp_ms": 1600, "down_flick": True}
+                result = replay_gate_stream(first + returning + [new], config)
+                self.assertEqual([(r["timestamp_ms"], r["gesture"]) for r in result],
+                                 [(100, "SWIPE_DOWN"), (1600, "SWIPE_DOWN")])
+
+    def test_up_flick_repeats_only_after_release_with_fresh_extension(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        up = {"prediction": "SWIPE_UP", "confidence": 0.96, "vertical_flick": True}
+        first = [dict(up, timestamp_ms=t) for t in (0, 50, 100)]
+        returning = [dict(up, timestamp_ms=t, vertical_flick=False) for t in (150, 300, 450, 600)]
+        second = [dict(up, timestamp_ms=t) for t in (750, 800, 850)]
+        expected = [(100, "SWIPE_UP"), (850, "SWIPE_UP")]
+        result = replay_gate_stream(first + returning + second, config)
+        self.assertEqual([(r["timestamp_ms"], r["gesture"]) for r in result], expected)
+        held = [dict(up, timestamp_ms=r["timestamp_ms"]) for r in returning]
+        self.assertEqual([r["timestamp_ms"] for r in replay_gate_stream(first + held + second, config)], [100])
+
     def test_left_or_right_can_follow_up_without_background_only_with_fresh_horizontal_motion(self):
         config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
         up = [

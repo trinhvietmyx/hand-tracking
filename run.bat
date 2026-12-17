@@ -30,7 +30,7 @@ if not "%~1"=="" goto CLI_MODE
 set "RETURN_MENU=MENU"
 echo.
 echo   HAND TRACKING - IPN HANDS
-echo   [1] Chay nhan dien IPN (Throw va Zoom)
+echo   [1] Chay nhan dien IPN (Throw va am luong)
 echo   [2] Xem truoc camera
 echo   [3] Tuy chon nang cao
 echo   [0] Thoat

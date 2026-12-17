@@ -171,11 +171,18 @@ def action_endpoints(start: int, end: int, *, streaming: bool) -> list[int]:
 
 
 def stream_windows(frames, video, frame_count, config):
-    """Yield ready windows and tracking breaks at their observed source frame."""
+    """Yield full training windows and tracking breaks at their observed source frame."""
+    for endpoint, sequence, _ in stream_window_samples(frames, video, frame_count, config):
+        yield endpoint, sequence
+
+
+def stream_window_samples(frames, video, frame_count, config, *, min_samples=None):
+    """Yield source-frame windows with the number of observed grid samples."""
     active_hand = "Right" if video.split("_")[2] == "R" else "Left"
     buffer = SequenceBuffer(
         config.sequence_length, config.sample_rate_hz,
         valid_frame_gap_grace_ms=config.valid_frame_gap_grace_ms,
+        min_samples=min_samples,
     )
     reset_recorded = False
     for endpoint in range(1, frame_count + 1):
@@ -188,10 +195,10 @@ def stream_windows(frames, video, frame_count, config):
         else:
             sequence = buffer.push(timestamp_ms, vector)
         if sequence is not None:
-            yield endpoint, sequence
+            yield endpoint, sequence, buffer.size
             reset_recorded = False
-        elif (vector is None or buffer.size < config.sequence_length) and not reset_recorded:
-            yield endpoint, None
+        elif (vector is None or buffer.size < buffer.min_samples) and not reset_recorded:
+            yield endpoint, None, buffer.size
             reset_recorded = True
 
 

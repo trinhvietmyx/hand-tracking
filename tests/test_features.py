@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from hand_tracking import features
+from hand_tracking.down_flick import DownFlickStream
 from hand_tracking.labels import Gesture
 
 
@@ -22,6 +23,84 @@ class FeatureTests(unittest.TestCase):
     def setUp(self):
         self.extract = getattr(features, "extract_features", None)
         self.assertTrue(callable(self.extract), "extract_features is not implemented")
+
+    def test_vertical_flick_distinguishes_extension_from_a_folded_return(self):
+        for gesture, sign in ((Gesture.SWIPE_UP, -1), (Gesture.SWIPE_DOWN, 1)):
+            with self.subTest(gesture=gesture):
+                folded = np.zeros((21, 2), dtype=np.float32)
+                extended = folded.copy()
+                for index, x in zip((5, 9, 13, 17), (-0.36, -0.12, 0.12, 0.36)):
+                    folded[index:index + 4, 0] = extended[index:index + 4, 0] = x
+                    folded[index:index + 4, 1] = [0.0, 0.40, 0.52, 0.10]
+                    extended[index:index + 4, 1] = sign * np.array([0.0, 0.35, 0.75, 1.30])
+                amount = np.array([0, 0, 0, 0.35, 0.70, 1, 1, 1], dtype=np.float32)
+                sequence = np.zeros((len(amount), 44), dtype=np.float32)
+                sequence[:, :42] = (folded + amount[:, None, None] * (extended - folded)).reshape(-1, 42)
+                self.assertTrue(features.vertical_throw_flick(sequence, gesture, 20))
+                opposite = Gesture.SWIPE_DOWN if gesture == Gesture.SWIPE_UP else Gesture.SWIPE_UP
+                self.assertFalse(features.vertical_throw_flick(sequence[::-1], opposite, 20))
+                self.assertFalse(features.vertical_throw_flick(sequence[-1:].repeat(8, axis=0), gesture, 20))
+                if gesture == Gesture.SWIPE_UP:
+                    lowering_wrist = sequence.copy()
+                    lowering_wrist[:, -1] = np.linspace(0, 0.04, len(sequence))
+                    self.assertFalse(features.vertical_throw_flick(lowering_wrist, gesture, 20))
+
+    def test_raw_down_flick_survives_one_missing_frame_and_requires_a_fresh_fold(self):
+        def pose(amount, reach=1.30):
+            vector = np.zeros(44, dtype=np.float32)
+            points = vector[:42].reshape(21, 2)
+            folded = np.array([0.0, 0.40, 0.52, 0.10])
+            extended = np.array([0.0, 0.35, 0.75, reach])
+            for index, x in zip((5, 9, 13, 17), (-0.36, -0.12, 0.12, 0.36)):
+                points[index:index + 4, 0] = x
+                points[index:index + 4, 1] = folded + amount * (extended - folded)
+            return vector
+
+        sequence = [
+            (0, 0), (50, 0), (100, 0), (150, 0.4), (195, None), (240, 1), (287, 1),
+            (340, 1), (400, 0.5), (450, 0), (500, 0), (550, 0), (600, 0.5), (650, 1), (700, 1),
+        ]
+        stream = DownFlickStream()
+        hits = [t for t, amount in sequence if stream.push(t, None if amount is None else pose(amount))]
+        self.assertEqual(hits, [287, 340, 700])
+        light_returns = [(750, 0), (800, 0), (850, 0), (900, 0.65), (950, 0.82), (1000, 0.82), (1050, 0.55)]
+        for timestamp, amount in light_returns:
+            self.assertFalse(stream.push(timestamp, pose(amount)))
+            self.assertTrue(stream.returning)
+        full_stroke = [(1100, 0), (1150, 0), (1200, 0), (1250, 0.5), (1300, 1), (1350, 1)]
+        self.assertEqual([t for t, amount in full_stroke if stream.push(t, pose(amount))], [1350])
+        stream.reset()
+        self.assertFalse(stream.push(1400, pose(1)))
+        self.assertFalse(stream.push(1450, pose(1)))
+
+        stream.reset()
+        quick_stroke = [(0, 0), (45, 0), (90, 0.65), (135, 1), (180, 1)]
+        self.assertEqual([t for t, amount in quick_stroke if stream.push(t, pose(amount))], [180])
+
+        stream.reset()
+        quick_release = [(0, 0), (45, 1), (90, 1), (135, 0.55), (180, 1), (225, 1)]
+        self.assertEqual([t for t, amount in quick_release if stream.push(t, pose(amount))], [90])
+
+        stream.reset()
+        for timestamp, amount in ((0, 0), (50, 0), (100, 1), (150, 1), (200, 1)):
+            stream.push(timestamp, pose(amount, reach=1.64))
+            self.assertFalse(stream.strong)
+
+        for interruption in ("one_frame", "two_frames", "different_position"):
+            with self.subTest(interruption=interruption):
+                stream.reset()
+                for timestamp, amount in ((0, 0), (50, 0), (100, 1)):
+                    self.assertFalse(stream.push(timestamp, pose(amount, reach=1.8)))
+                self.assertFalse(stream.push(150, None, ambiguous_hand=True))
+                if interruption == "two_frames":
+                    self.assertFalse(stream.push(175, None, ambiguous_hand=True))
+                extended = pose(1, reach=1.8)
+                if interruption == "different_position":
+                    extended[-2] = 0.055
+                self.assertEqual(stream.push(200, extended), interruption == "one_frame")
+                self.assertFalse(stream.strong)
+                self.assertEqual(stream.push(290, extended), interruption == "one_frame")
+                self.assertEqual(stream.strong, interruption == "one_frame")
 
     def test_normalizes_both_axes_in_the_same_image_scale(self):
         result = self.extract(hand_points(), frame_size=(640, 480))
@@ -77,6 +156,27 @@ class FeatureTests(unittest.TestCase):
                 sequence[-8:, -2] = sign * np.tile((0.0, 0.075), 4)
                 self.assertFalse(features.clear_horizontal_wrist_motion(sequence, direction, 20, 0.03))
 
+    def test_throw_motion_support_checks_recent_wrist_direction_and_finger_turn(self):
+        sequence = np.zeros((20, 44), dtype=np.float32)
+        sequence[-12:, -2] = np.linspace(0, 0.09, 12)
+        self.assertTrue(features.throw_motion_support(sequence, Gesture.SWIPE_RIGHT, 20))
+        self.assertFalse(features.throw_motion_support(sequence, Gesture.SWIPE_DOWN, 20))
+        sequence[-12:, -2] = np.tile((0, 0.09), 6)
+        self.assertFalse(features.throw_motion_support(sequence, Gesture.SWIPE_RIGHT, 20))
+
+        tips = np.array([8, 12, 16, 20]) * 2
+        for label, axis in ((Gesture.SWIPE_RIGHT, 0), (Gesture.SWIPE_DOWN, 1)):
+            with self.subTest(label=label):
+                sequence.fill(0)
+                sequence[-12:, tips + axis] = np.linspace(-1.2, 0.8, 12)[:, None]
+                self.assertTrue(features.throw_motion_support(sequence, label, 20))
+                sequence[-12:, tips + axis] = 0.8
+                self.assertFalse(features.throw_motion_support(sequence, label, 20))
+
+        sequence[-12:, tips + 1] = np.linspace(-1.2, 0.8, 12)[:, None]
+        sequence[-12:, -1] = np.linspace(0, 0.18, 12)
+        self.assertFalse(features.throw_motion_support(sequence, Gesture.SWIPE_DOWN, 20))
+
     def test_zoom_hold_looks_only_at_recent_finger_aperture_in_either_pose(self):
         sequence = np.zeros((20, 44), dtype=np.float32)
         for start, end in ((0.2, 1.0), (1.0, 0.2)):
@@ -104,6 +204,23 @@ class SequenceTests(unittest.TestCase):
     def setUp(self):
         self.buffer_type = getattr(features, "SequenceBuffer", None)
         self.assertTrue(callable(self.buffer_type), "SequenceBuffer is not implemented")
+
+    def test_startup_window_uses_only_current_samples_and_has_full_model_shape(self):
+        buffer = self.buffer_type(length=5, sample_rate_hz=20, min_samples=3)
+        self.assertIsNone(buffer.push(0, np.full(44, 7)))
+        self.assertIsNone(buffer.push(50, np.full(44, 8)))
+        result = buffer.push(100, np.full(44, 9))
+        self.assertEqual(buffer.size, 3)
+        self.assertEqual(result.shape, (5, 44))
+        np.testing.assert_array_equal(result[:, 0], [7, 7, 7, 8, 9])
+        self.assertIsNone(buffer.push(125, np.full(44, 9.5)))
+        np.testing.assert_array_equal(buffer.push(150, np.full(44, 10))[:, 0], [7, 7, 8, 9, 10])
+        np.testing.assert_array_equal(buffer.push(200, np.full(44, 11))[:, 0], [7, 8, 9, 10, 11])
+
+        buffer.reset()
+        self.assertIsNone(buffer.push(250, np.full(44, 3)))
+        self.assertIsNone(buffer.push(300, np.full(44, 4)))
+        np.testing.assert_array_equal(buffer.push(350, np.full(44, 5))[:, 0], [3, 3, 3, 4, 5])
 
     def test_interpolates_only_available_observations_onto_50ms_grid(self):
         buffer = self.buffer_type(length=3, sample_rate_hz=20)

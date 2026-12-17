@@ -5,7 +5,7 @@
 <h1 align="center">Hand Tracking</h1>
 
 <p align="center">
-  <strong>Chuyển slide và cuộn trang bằng cử chỉ tay qua webcam.</strong><br>
+  <strong>Chuyển slide, cuộn trang và điều chỉnh âm lượng bằng cử chỉ tay qua webcam.</strong><br>
   Đồ án nhận diện cử chỉ động với OpenCV, MediaPipe và LSTM.
 </p>
 
@@ -84,10 +84,12 @@ Chạy `run.bat` để mở menu. Chế độ nhận diện cần checkpoint LST
 - **2 · Xem trước camera.** Hiển thị camera và điểm mốc bàn tay.
 - **3 · Tùy chọn nâng cao.** Chạy mô hình huấn luyện theo luồng liên tục, nghiệm thu IPN 5 lớp, chạy bản đối chứng 7 lớp, mở demo legacy hoặc chạy kiểm thử. [Hướng dẫn thử webcam](docs/evaluation/IPN7_WEBCAM_PILOT.md)
 
-Theo quy ước của đồ án, `ZIN – Zoom in` thu nhỏ (`Ctrl+-`), còn `ZOT – Zoom out` phóng to (`Ctrl+=`) trong ứng dụng đang nhận phím.
+Mở ngón (`ZIN – Zoom in`) để **tăng âm lượng hệ thống**. Chụm ngón (`ZOT – Zoom out`) để **giảm âm lượng hệ thống**. Mỗi lượt xác nhận gửi một phím âm lượng.
+
+Ở mục **1**, bật điều khiển bằng **F8**, rồi mở hoặc chụm ngón trong một nhịp. Ứng dụng phát lệnh trực tiếp khi nhận ra chuyển động rõ của ngón tay. Màn hình chỉ hiện trạng thái tay, điều khiển và lệnh gần nhất. Các chỉ số nhận diện nằm trong log JSONL.
 
 ```powershell
-$ipnConfig = "configs/ipn_hands_candidate.json"
+$ipnConfig = "configs/ipn_hands_stream7.json"
 .\run.bat --config $ipnConfig check
 .\run.bat --config $ipnConfig run
 ```

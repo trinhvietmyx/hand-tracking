@@ -30,7 +30,7 @@ Giữ tay trong khung hình và thử **Throw trái → Throw lên** liền nhau
 
 Mục **1** có thể xác nhận hai hướng Throw nối tiếp dù mô hình chưa dự đoán `BACKGROUND` ở giữa. Khi nhãn mới xuất hiện sau 500 ms, bộ lọc yêu cầu ít nhất hai dự đoán có chuyển động đúng hướng và bằng chứng gần đây trong khoảng đổi hướng tối đa 1.450 ms. Lặp cùng một cử chỉ vẫn qua kiểm tra nhả động tác.
 
-Với `ZIN`, mở khoảng cách giữa ngón cái với ngón trỏ hoặc ngón giữa. Với `ZOT`, chụm các ngón lại. Sau khi xác nhận một chiều, mục **1** cần quan sát ngón giữ yên ít nhất 225 ms rồi có chuyển động mới để xác nhận chiều ngược. Người thử có thể giữ nguyên dáng tay ở cuối động tác, không cần đưa tay về `Non-gesture`. Màn hình dùng `Now` cho dự đoán hoặc trạng thái hiện tại và `Last confirmed` cho cử chỉ đã được xác nhận gần nhất. JSONL lưu nhãn thô trong `frame.prediction.label` và trạng thái chờ giữ ngón trong `frame.prediction.zoom_reverse_needs_hold`.
+Với `ZIN`, mở khoảng cách giữa ngón cái với ngón trỏ và ngón giữa. Với `ZOT`, chụm các ngón lại. Thực hiện một nhịp tự nhiên, giữ cổ tay tương đối ổn định. Mục **1** xác nhận trực tiếp khi theo dõi được chuyển động rõ của ngón tay. Màn hình hiện cử chỉ vừa nhận ở `Seen` khi điều khiển tắt và lệnh vừa gửi ở `Last` khi điều khiển bật. JSONL ghi xác nhận trực tiếp ở `gesture_confirmed.source=finger_motion`.
 
 Sau một `ZIN` đã xác nhận và khoảng giữ ngón, mục **1** dùng ngưỡng 0,85 cho nhịp chụm mới có dấu hiệu chuyển động gần đây. Nhịp chụm cần ít nhất hai dự đoán có chuyển động và đủ thời gian ổn định. Khung cuối có thể được tính khi ngón vừa dừng để hoàn tất một nhịp chụm đã bắt đầu.
 
@@ -38,6 +38,6 @@ Sau một `ZIN` đã xác nhận và khoảng giữ ngón, mục **1** dùng ng�
 
 - `per_gesture` ghi số lượt thử, đúng, bỏ sót, nhầm và số xác nhận lặp theo lớp. Cửa sổ chấm bắt đầu tại mốc bắt đầu lượt và kết thúc 500 ms sau mốc kết thúc. Xác nhận đầu tiên khớp nhãn thì tính đúng. Không có xác nhận thì bỏ sót. Xác nhận đầu tiên thuộc nhãn khác thì tính nhầm. Cùng một nhãn xuất hiện thêm trong lượt thì cộng vào số lặp.
 - `background_confirmations_per_minute` tính kích hoạt nhầm trên khoảng nền đã đánh dấu. `confirmations_between_trials` ghi các xác nhận ngoài các khoảng chấm. Chọn một tên phiên riêng cho mỗi lần lặp để giữ được cả hai báo cáo.
-- Mốc bấm tay cho biết khoảng chấm gần đúng. Các số này mô tả xác nhận của bộ lọc ở Control OFF. Kiểm tra lệnh thật như chuyển slide, cuộn hoặc Zoom ở một phiên Control ON riêng và đối chiếu `action_dispatched`.
+- Mốc bấm tay cho biết khoảng chấm gần đúng. Các số này mô tả xác nhận của bộ lọc ở Control OFF. Kiểm tra lệnh thật như chuyển slide, cuộn trang hoặc điều chỉnh âm lượng ở một phiên Control ON riêng và đối chiếu `action_dispatched`.
 
-Theo quy ước của đồ án, cử chỉ **ZIN** gửi lệnh **thu nhỏ** và **ZOT** gửi lệnh **phóng to**. [Lệnh và checkpoint](../research/CHECKPOINTS.md#ipn-hands-7-lớp)
+Cử chỉ **ZIN** tăng âm lượng (`VOLUME UP`) và **ZOT** giảm âm lượng (`VOLUME DOWN`). Khi Control ON, `Last confirmed` hiển thị lệnh đã gửi. [Lệnh và checkpoint](../research/CHECKPOINTS.md#ipn-hands-7-lớp)

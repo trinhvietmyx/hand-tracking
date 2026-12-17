@@ -8,7 +8,7 @@ Mỗi checkpoint chứa cấu hình mô hình và hợp đồng đặc trưng. C
 
 ## IPN HandS 7 lớp
 
-Cấu hình [ipn_hands_zoom7.json](../../configs/ipn_hands_zoom7.json) dùng LSTM một tầng, 32 đơn vị ẩn và 20 khung hình. Nó tách `ZIN` và `ZOT` khỏi nền, giữ mã và lệnh của bốn hướng Throw. Mục **Nâng cao → 3** chạy checkpoint thử nghiệm này và ghi JSONL. Khi bật điều khiển, `ZIN` gửi `Ctrl+-` để thu nhỏ, còn `ZOT` gửi `Ctrl+=` để phóng to. Bộ lọc Zoom kiểm tra thay đổi khoảng cách ngón cái tới đầu ngón trỏ và ngón giữa, nên động tác vẫn có thể xác nhận khi cổ tay đứng yên. [Nhãn nguồn IPN HandS](https://github.com/GibranBenitez/IPN-hand/blob/master/README_HandS.md#temporal-annotations)
+Cấu hình [ipn_hands_zoom7.json](../../configs/ipn_hands_zoom7.json) dùng LSTM một tầng, 32 đơn vị ẩn và 20 khung hình. Nó tách `ZIN` và `ZOT` khỏi nền, giữ mã và lệnh của bốn hướng Throw. Mục **Nâng cao → 3** chạy checkpoint thử nghiệm này và ghi JSONL. Khi bật điều khiển, `ZIN` gửi phím tăng âm lượng hệ thống và `ZOT` gửi phím giảm âm lượng hệ thống. Bộ lọc Zoom kiểm tra thay đổi khoảng cách ngón cái tới đầu ngón trỏ và ngón giữa, nên động tác vẫn có thể xác nhận khi cổ tay đứng yên. [Nhãn nguồn IPN HandS](https://github.com/GibranBenitez/IPN-hand/blob/master/README_HandS.md#temporal-annotations)
 
 Các tệp sinh ra nằm dưới `D:/DataApp/DevCache/hand-tracking/ipn-hands-zoom7/`. Bộ dữ liệu có 9.099 mẫu train, 1.756 validation và 4.571 test. Train có 103 mẫu Zoom in và 91 mẫu Zoom out trước phản chiếu. Checkpoint ở `candidate/model.pt`, kèm `selection.json`, `training_history.json` và `validation.json`. Macro-F1 validation của seed 42, 123 và 2026 lần lượt là **0,6800**, **0,5818** và **0,5146**. Seed 42, epoch 22 được chọn. Các lượt huấn luyện giữ nguyên chia người và không chấm tập test.
 
@@ -66,7 +66,7 @@ Trên cùng 28 video validation, lượt xác nhận đúng tăng từ **81 lên
 
 ### Giữ ngón trước khi đổi chiều Zoom
 
-Log webcam `ipn_stream7_818_32764.jsonl` ghi một lệnh hệ điều hành `ZOOM OUT` sau khi xác nhận nhãn `ZOOM_IN`, đúng với ánh xạ phím hiện tại. Trong một lượt ở Control OFF, màn hình hiện nhãn ngược sau 219 ms, dù bộ lọc không xác nhận thêm. Mục **1** giờ hiển thị nhãn Zoom ở `Confirmed` sau khi xác nhận và chỉ nhận chiều ngược sau một khoảng giữ yên ngón 225 ms, sau đó có chuyển động mới.
+Log webcam `ipn_stream7_818_32764.jsonl` ghi một lệnh hệ điều hành `ZOOM OUT` sau khi xác nhận nhãn `ZOOM_IN`, theo ánh xạ phím tại thời điểm thử. Trong một lượt ở Control OFF, màn hình hiện nhãn ngược sau 219 ms, dù bộ lọc không xác nhận thêm. Mục **1** chỉ nhận chiều ngược sau một khoảng giữ yên ngón 225 ms, sau đó có chuyển động mới.
 
 Trên cùng 28 video, bản giữ ngón nhận đúng **30/63** lượt Zoom, so với **38/63** trước đó. Bốn hướng Throw giữ nguyên **48/112** lượt đúng. Số lệnh sai nhãn giảm từ 3 xuống 2, lệnh nhầm trên nền giữ ở 13 và không có lệnh lặp. Báo cáo nằm tại `D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/menu1_zoom_hold_final_validation_20261214.json`. [Cách thử giữ ngón và đổi chiều](../evaluation/IPN7_WEBCAM_PILOT.md#thử-hai-cử-chỉ-nối-tiếp)
 
@@ -109,6 +109,28 @@ Phát lại với landmark trích lại từ video và thời điểm, dự đo�
 Sau khi xác nhận Throw lên, mục **1** có thể xác nhận Throw trái hoặc phải trước khi thấy lớp nền. Bộ lọc cần ít nhất 350 ms sau lần xác nhận trước, tối thiểu ba dự đoán ổn định theo cấu hình hiện tại, và hai dự đoán có bằng chứng chuyển động gần đây. Trong 350 ms gần nhất, một nhịp cổ tay đúng chiều phải dịch ngang ít nhất 3% cạnh dài khung hình và lớn ít nhất 1,5 lần dịch chuyển dọc; độ dịch chuyển ròng phải đạt ít nhất nửa quãng đường ngang. Bằng chứng nhịp ngang phải mới trong 100 ms khi xác nhận.
 
 Trên cùng 28 video validation, chuỗi xác nhận giữ nguyên **80/175 lượt đúng, 14 kích hoạt nhầm trên nền, 2 sai nhãn và 0 lặp**. Tập này không có lần xác nhận nào đi qua quy tắc chuyển hướng mới. Khi phát lại dự đoán từ phiên webcam trước với quỹ đạo cổ tay trích lại từ video, bộ lọc xác nhận thêm Throw trái ở **21,172 giây**, sau Throw lên ở **15,453 giây**, và giữ các xác nhận đã có. Báo cáo nằm tại `D:/DataApp/DevCache/hand-tracking/webcam-review/up-horizontal-ab-20261214/horizontal_switch_ab.json`.
+
+### Xác nhận Throw phải và Throw xuống
+
+Trong phiên webcam ngày 16/12, khoảng 98,1–98,7 giây, bàn tay xoay sang phải trong khi cổ tay dịch chuyển ít. Mô hình dự đoán `SWIPE_RIGHT` với xác suất cao nhất 0,901 và bộ xác nhận ghi `rightward_motion=false`. Khoảng 115,2–115,6 giây, mô hình dự đoán `SWIPE_DOWN` với xác suất cao nhất 0,975 rồi mất dấu tay. Phiên này chưa có mốc đánh dấu từng lượt.
+
+Mục **1** dùng thêm hướng chuyển động trong 550 ms gần nhất. Với Throw phải, bộ lọc xét nhịp cổ tay dịch phải rõ hoặc chuyển động xoay các ngón sang phải. Nhánh hỗ trợ tích lũy dự đoán từ 0,86 và cần ít nhất 0,95 ở khung xác nhận. Với Throw xuống, bộ lọc xét chuyển động gập các ngón xuống khi cổ tay dịch ít và cho phép ngưỡng 0,70. Sau Throw phải, một nhịp xuống mới có thể xác nhận khi đã qua cooldown và thêm 300 ms, có ít nhất hai dự đoán hỗ trợ và khung xác nhận đạt ngưỡng chung 0,99. Nhật ký ghi bằng chứng hình học ở `frame.prediction.throw_motion_supported`.
+
+Phát lại cùng checkpoint trên 28 video validation cho **12/28 Throw phải** và **13/28 Throw xuống**, trước đó lần lượt là **11/28** và **12/28**. Tổng lượt đúng tăng từ **80 lên 82/175**, giữ đủ 80 lượt đúng cũ. Số xác nhận nhầm trong 59,27 phút nền là **14** ở cả hai lượt phát lại. Số xác nhận sai nhãn là **2** và số lặp là **0**. Các ngưỡng được chọn trên tập validation và được điều chỉnh thêm qua lượt thử webcam. Báo cáo theo từng lượt nằm ở `D:/DataApp/DevCache/hand-tracking/webcam-review/throw-right-down-20261216/validation-before-after-final-v2.json`.
+
+Phát lại log webcam có hướng dẫn với bộ lọc cuối cho **2/4 Throw phải** và **3/4 Throw xuống**, so với **0/4** và **2/4** ở cấu hình trước khi chỉnh. Hai bộ lọc đều ghi **0 xác nhận trong 26,5 giây nền** và **1 xác nhận trong khoảng chuẩn bị**. Đây là kết quả của một phiên ngắn ở Control OFF được dùng để điều chỉnh bộ lọc.
+
+### Nhận diện sớm khi mở webcam hoặc nhấn F8
+
+Nhánh LSTM chính của mục **1** bắt đầu suy luận khi bộ đệm có **14 mẫu theo thời gian**, tương đương khoảng **650 ms** kể từ mẫu đầu tiên ở 20 Hz. LSTM vẫn nhận cửa sổ 20 mẫu. Ứng dụng lặp mẫu hợp lệ đầu tiên ở đầu cửa sổ để bù phần còn thiếu. Trước mốc 20 mẫu, bộ lọc yêu cầu hướng chuyển động phù hợp trong 350 ms gần nhất và xác suất tối thiểu **0,996**. Nhấn **F8** vẫn xóa bộ đệm và trạng thái xác nhận, để chỉ dùng chuyển động quan sát sau khi đổi chế độ. Log ghi `prediction.startup_window` cho các cửa sổ được bù mẫu.
+
+Phát lại 28 video validation cho **86/175 lượt đúng**, trước đó là **82/175**. Cả hai cấu hình có **14 kích hoạt nhầm trong khoảng 59,3 phút nền**. Trong mô phỏng khởi động và nhấn F8, mỗi tình huống gồm 175 lượt. Cấu hình mới xác nhận sớm hơn ở 15 lượt khi khởi động và 14 lượt sau F8. Mức rút ngắn trung vị của các lượt sớm hơn lần lượt là **200 ms** và **150 ms**. Có **0 kích hoạt nhầm** ở cả hai cấu hình trên 167 đoạn nền mô phỏng khởi động lại. Phép đo dùng cùng dữ liệu validation để chọn ngưỡng. Báo cáo đối chiếu nằm tại `D:/DataApp/DevCache/hand-tracking/webcam-review/startup-f8-20261216/startup-comparison.json`.
+
+### Theo dõi trực tiếp động tác điều chỉnh âm lượng
+
+Mục **1** theo dõi khoảng cách từ ngón cái đến ngón trỏ và ngón giữa theo thời gian của khung hình. Luồng này xác nhận trực tiếp khi thấy một chuyển động mở hoặc chụm rõ với cổ tay ổn định. Chuyển động được xác nhận từ luồng này có `source=finger_motion` trong log. Nhánh LSTM có thể xác nhận các cử chỉ nằm ngoài dạng chuyển động trực tiếp.
+
+Bản thử trước dùng một dự đoán LSTM cùng chiều từ **0,97** để xác nhận chuyển động ngón tay. Bản đó đạt **88/175** lượt đúng và **14 kích hoạt nhầm trên 59,3 phút nền** trong 28 video validation. Các báo cáo của bản thử nằm tại `D:/DataApp/DevCache/hand-tracking/webcam-review/finger-stream-20261216/`.
 
 ## Huấn luyện theo luồng IPN HandS
 

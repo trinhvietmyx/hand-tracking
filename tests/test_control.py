@@ -111,18 +111,18 @@ class SlideNavigationTests(unittest.TestCase):
                     patch("hand_tracking.control.sys.platform", "win32"),
                 ):
                     self.assertEqual(send_gesture_action(label, scroll_steps=3), action)
-                scroll.assert_called_once_with(delta)
+                scroll.assert_called_once_with(delta, _pause=False)
 
-    def test_zoom_gestures_send_the_requested_inverted_shortcuts(self):
+    def test_zoom_gestures_send_system_volume_keys(self):
         for label, key, action in (
-            ("ZOOM_IN", "-", "ZOOM OUT"),
-            ("ZOOM_OUT", "=", "ZOOM IN"),
+            (Gesture.ZOOM_IN, "volumeup", "VOLUME UP"),
+            (Gesture.ZOOM_OUT, "volumedown", "VOLUME DOWN"),
         ):
             with self.subTest(label=label):
-                hotkey = Mock()
-                with patch.dict(sys.modules, {"pyautogui": SimpleNamespace(hotkey=hotkey)}):
-                    result = send_gesture_action(Gesture[label], scroll_steps=3)
-                hotkey.assert_called_once_with("ctrl", key)
+                press = Mock()
+                with patch.dict(sys.modules, {"pyautogui": SimpleNamespace(press=press)}):
+                    result = send_gesture_action(label, scroll_steps=3)
+                press.assert_called_once_with(key, _pause=False)
                 self.assertEqual(result, action)
 
     def test_horizontal_swipes_send_matching_arrow_keys(self):
@@ -135,5 +135,5 @@ class SlideNavigationTests(unittest.TestCase):
                 with patch.dict(sys.modules, {"pyautogui": SimpleNamespace(press=press)}):
                     result = send_gesture_action(gesture, scroll_steps=3)
 
-                press.assert_called_once_with(key)
+                press.assert_called_once_with(key, _pause=False)
                 self.assertEqual(result, action)
