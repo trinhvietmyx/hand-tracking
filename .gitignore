@@ -117,15 +117,11 @@ logs/
 Thumbs.db
 Desktop.ini
 
-# Local IPN HandS archives, prepared splits and legacy recordings/metadata.
+# Local datasets, archives, model weights and legacy recordings/metadata.
 # Version the legacy split placeholders.
 /data/**
 !/data/**/
 !/data/**/.gitkeep
-
-# Trained weights and the downloaded landmark model.
-/models/**
-/assets/hand_landmarker/*.task
 
 # Generated experiment artifacts, notebook execution copies and frozen backups.
 /experiments/*

@@ -33,7 +33,7 @@ Hand-Tracking/
 │   ├── + experiments.py                   # Dự đoán validation và số liệu theo ngưỡng
 │   └── + experiment_store.py              # Lưu và đọc hồ sơ lần chạy
 ├── data/legacy/                           # Manifest, AVI, NPZ và metadata phiên
-├── models/checkpoints/legacy/notebook/
+├── data/models/checkpoints/legacy/notebook/
 │   ├── gesture_lstm.pt                    # Checkpoint có sẵn cho bản thử đầu
 │   └── + runs/<run_id>/gesture_lstm.pt      # Chỉ sinh khi triển khai huấn luyện mới
 └── experiments/legacy/notebook/
@@ -94,7 +94,7 @@ experiments/legacy/notebook/runs/<run_id>/
 
 **Bản đầu dùng CPU và dữ liệu đã lưu.** Có thể chạy từ đầu notebook sau khi có Python, thư viện và đúng checkpoint. `ipywidgets` được bổ sung vào nhóm tùy chọn `notebooks` khi triển khai. JupyterLab và kernel nên cùng nằm trong `.venv`. Nếu hai môi trường tách riêng, cần thành phần hiển thị widget ở phía JupyterLab và `ipywidgets` ở phía kernel. Việc khảo sát ngưỡng có thể chạy bằng ô code ngay cả khi giao diện widget chưa hiển thị. [Cấu hình gói hiện tại](../../pyproject.toml) · [Tài liệu Jupyter Widgets](https://ipywidgets.readthedocs.io/en/stable/user_install.html)
 
-**Huấn luyện và đánh giá cuối.** Khi thêm thí nghiệm huấn luyện, dùng `training.py` cho train và validation, ghi lịch sử `loss`/`accuracy` theo epoch và lưu checkpoint vào `models/checkpoints/legacy/notebook/runs/<run_id>/`. Kết quả test chỉ xuất trong bước đánh giá sau khi chốt. Nếu mở rộng lên đánh giá người mới, lưu phiên thu và định danh người tham gia theo cách phù hợp để đặt toàn bộ clip của cùng người vào một split. [Huấn luyện](../../src/hand_tracking/training.py) · [Đánh giá](../../src/hand_tracking/evaluation.py)
+**Huấn luyện và đánh giá cuối.** Khi thêm thí nghiệm huấn luyện, dùng `training.py` cho train và validation, ghi lịch sử `loss`/`accuracy` theo epoch và lưu checkpoint vào `data/models/checkpoints/legacy/notebook/runs/<run_id>/`. Kết quả test chỉ xuất trong bước đánh giá sau khi chốt. Nếu mở rộng lên đánh giá người mới, lưu phiên thu và định danh người tham gia theo cách phù hợp để đặt toàn bộ clip của cùng người vào một split. [Huấn luyện](../../src/hand_tracking/training.py) · [Đánh giá](../../src/hand_tracking/evaluation.py)
 
 **Gate và webcam.** Bước sau có thể gọi `GestureGate.update()` trên chuỗi dự đoán có timestamp và hiện lần xác nhận, thời gian khóa và mở khóa. Chỉ tính chất lượng theo sự kiện khi có chuỗi liên tục gán nhãn tương ứng. Webcam, phím nóng và cơ chế gửi lệnh hiện được chạy trong tiến trình desktop. [GestureGate và gửi lệnh](../../src/hand_tracking/control.py)
 

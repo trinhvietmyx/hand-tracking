@@ -43,7 +43,7 @@
   "processed_dir": "D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/processed",
   "output_dir": "D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/candidate",
   "checkpoint_path": "D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/candidate/model.pt",
-  "landmarker_path": "assets/hand_landmarker/hand_landmarker.task",
+  "landmarker_path": "data/models/hand_landmarker/hand_landmarker.task",
   "dataset_source": "ipn_hands",
   "landmark_source": "mediapipe_hands",
   "relative_wrist": false,

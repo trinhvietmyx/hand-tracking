@@ -38,15 +38,13 @@ hand-tracking/
 │   │   ├── processed/                     # NPZ theo split/nhãn
 │   │   ├── sessions/                      # Hợp đồng từng phiên thu
 │   │   └── removed/                       # Bản lưu có thể khôi phục
-│   └── archives/                         # Snapshot, checksum và model đã lưu trữ
-├── models/
-│   └── checkpoints/
-│       ├── ipn_hands/
-│       │   ├── baseline/gesture_lstm.pt
-│       │   └── motion/gesture_lstm.pt
-│       └── legacy/
-│           ├── gesture_lstm.pt
-│           └── notebook/gesture_lstm.pt
+│   ├── archives/                         # Snapshot, checksum và model đã lưu trữ
+│   └── models/
+│       ├── checkpoints/
+│       │   └── ipn_hands/
+│       │       ├── baseline/gesture_lstm.pt
+│       │       └── motion/gesture_lstm.pt
+│       └── hand_landmarker/hand_landmarker.task
 ├── experiments/
 │   ├── ipn_hands/
 │   │   ├── baseline/
@@ -61,7 +59,6 @@ hand-tracking/
 │   ├── 03_ipn_hands.ipynb
 │   ├── 04_ipn_dataset_analysis.ipynb
 │   └── hand_tracking.ipynb
-├── assets/hand_landmarker/                # Model MediaPipe .task cho webcam
 └── docs/
     ├── README.md                          # Mục lục và quy ước lưu tài liệu
     ├── PROJECT_STRUCTURE.md
@@ -80,7 +77,7 @@ Các thư mục dữ liệu và kết quả cục bộ xuất hiện khi có t�
 
 - Mỗi thư mục dưới `data/processed/ipn_hands/<nguồn>/len<N>/` chứa một `manifest.json` và ba NPZ `train`, `validation`, `test`. GT là landmark đã hiệu chỉnh. MediaPipe Hands là dự đoán do tác giả cung cấp. Annotation thời gian dùng chung từ archive phát hành. [Hướng dẫn dữ liệu](data/DATASET_GUIDE.md)
 - `configs/ipn_hands_stream7.json` cấu hình mô hình chính cho menu và dòng lệnh. `configs/collection.json` phục vụ thu và quản lý clip tự ghi. `ipn_hands_baseline.json`, `ipn_hands.json` và `ipn_experiment_plan.json` phục vụ nghiên cứu dữ liệu IPN HandS.
-- `models/checkpoints/` chứa checkpoint độc lập. Mỗi lượt E1–E4 giữ checkpoint, log, cấu hình và checksum cùng nhau dưới `experiments/ipn_hands/runs/` để kiểm tra lại hồ sơ. [Checkpoint](research/CHECKPOINTS.md) · [Kết quả thực nghiệm](research/EXPERIMENT_ARTIFACTS.md)
+- `data/models/checkpoints/` chứa checkpoint độc lập. Mỗi lượt E1–E4 giữ checkpoint, log, cấu hình và checksum cùng nhau dưới `experiments/ipn_hands/runs/` để kiểm tra lại hồ sơ. [Checkpoint](research/CHECKPOINTS.md) · [Kết quả thực nghiệm](research/EXPERIMENT_ARTIFACTS.md)
 - `src/hand_tracking/` chứa bộ đọc dữ liệu, đặc trưng, mô hình, huấn luyện, đánh giá và ứng dụng. `scripts/` chứa các điểm vào của quy trình nghiên cứu, còn `notebooks/` chứa các notebook để phân tích và trình bày.
 - Các manifest, NPZ, checkpoint, ZIP, báo cáo máy và log lịch sử giữ byte gốc. Khi cần đối chiếu một đường dẫn cũ trong artifact, dùng bản đồ dưới đây. Bộ đọc và công cụ thu/khôi phục legacy đọc được các đường dẫn đã lưu trước đây.
 - Git bỏ qua ZIP/NPZ/AVI, manifest cục bộ, checkpoint, kết quả máy, archive, các bản notebook thực thi và cache. README, notebook nguồn, hình dùng trong tài liệu và các tệp `.gitkeep` của split legacy có thể được theo dõi.
@@ -95,7 +92,8 @@ Các thư mục dữ liệu và kết quả cục bộ xuất hiện khi có t�
 - `data/ipn_hands_experiments/mediapipe_hands_len{20,40}/` → `data/processed/ipn_hands/mediapipe_hands/len{20,40}/`.
 - `data/{raw,processed}/<split>/`, `data/sessions/`, `data/removed/` và `data/manifest.csv` → các vị trí tương ứng dưới `data/legacy/`. Sáu tệp `.gitkeep` đi cùng các split.
 - `archives/` → `data/archives/`, gồm snapshot trước IPN HandS và hồ sơ các model launcher đã lưu trữ.
-- `models/gesture_lstm.pt` và `models/notebook/` → `models/checkpoints/legacy/`. Checkpoint và thư mục motion dưới `models/ipn_hands/` → `models/checkpoints/ipn_hands/baseline/` và `models/checkpoints/ipn_hands/motion/`.
+- `assets/hand_landmarker/` → `data/models/hand_landmarker/`, giữ model MediaPipe dùng cho webcam.
+- `models/gesture_lstm.pt` và `models/notebook/` → `data/models/checkpoints/legacy/`. Checkpoint và thư mục motion dưới `models/ipn_hands/` → `data/models/checkpoints/ipn_hands/baseline/` và `data/models/checkpoints/ipn_hands/motion/`.
 - Báo cáo baseline trực tiếp dưới `outputs/ipn_hands/` → `experiments/ipn_hands/baseline/`. `motion/` và `candidate/` giữ tên dưới `experiments/ipn_hands/`. `outputs/ipn_hands/experiments/` → `experiments/ipn_hands/runs/`.
 - `outputs/evaluation.json` và `outputs/notebook/` → `experiments/legacy/`. Hướng dẫn kết quả hiện nằm trong [hồ sơ thực nghiệm](research/EXPERIMENT_ARTIFACTS.md).
 - `notebook/` → `notebooks/`, gồm bốn notebook và ba tệp checkpoint tự động cục bộ. Sáu tài liệu theo giai đoạn và `speaker_notes.md` chuyển tiếp sang `docs/legacy_notebooks/`.

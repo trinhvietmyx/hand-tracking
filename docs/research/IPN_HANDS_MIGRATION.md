@@ -128,8 +128,8 @@ Bốn lệnh cũ và F8/F9 được giữ ở adapter hiện có. Kết quả 37
 - `data/archives/before-ipn-hands-2026-11-26/sha256.json` ghi SHA-256 từng tệp.
 - `data/raw/ipn_hands/` giữ ba ZIP chính thức trong `annotations/`, `landmarks/ground_truth/` và `landmarks/mediapipe_hands/`.
 - `data/processed/ipn_hands/ground_truth/len30/` giữ manifest và ba NPZ dùng chung cho hai thí nghiệm.
-- `models/checkpoints/ipn_hands/baseline/gesture_lstm.pt` và `experiments/ipn_hands/baseline/` giữ baseline.
-- `models/checkpoints/ipn_hands/motion/gesture_lstm.pt` và `experiments/ipn_hands/motion/` giữ biến thể motion.
+- `data/models/checkpoints/ipn_hands/baseline/gesture_lstm.pt` và `experiments/ipn_hands/baseline/` giữ baseline.
+- `data/models/checkpoints/ipn_hands/motion/gesture_lstm.pt` và `experiments/ipn_hands/motion/` giữ biến thể motion.
 - `configs/legacy.json` từng giữ cấu hình bộ tự thu. Các notebook legacy hiện đọc [cấu hình thu dữ liệu](../../configs/collection.json).
 - `notebooks/03_ipn_hands.ipynb` đọc dữ liệu và báo cáo thật của nghiên cứu mới.
 

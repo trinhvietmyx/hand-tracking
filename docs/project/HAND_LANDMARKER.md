@@ -1,6 +1,6 @@
 # Mô hình trích landmark
 
-Vị trí theo cấu hình mặc định là `assets/hand_landmarker/hand_landmarker.task`. Tệp đã được kiểm tra trên máy ngày 30/10/2026.
+Vị trí theo cấu hình mặc định là `data/models/hand_landmarker/hand_landmarker.task`. Tệp đã được kiểm tra trên máy ngày 30/10/2026.
 
 - [Nguồn model chính thức, float16 phiên bản 1](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task).
 - Kích thước: 7.819.105 byte.

@@ -70,20 +70,16 @@ Nếu cần chạy notebook, dùng `.\.venv\Scripts\python.exe -m pip install -e
 
 ### 2. Xem trước camera
 
-Với bản clone mới, tải mô hình MediaPipe vào cache trên ổ D và tạo junction tại vị trí mà cấu hình mặc định đọc. Nếu `assets/hand_landmarker/hand_landmarker.task` đã có, chạy trực tiếp lệnh `preview` ở cuối khối.
+Với bản clone mới, tải mô hình MediaPipe vào `data/models/hand_landmarker/`. Nếu `data/models/hand_landmarker/hand_landmarker.task` đã có, chạy trực tiếp lệnh `preview` ở cuối khối.
 
 ```powershell
-$modelCache = Join-Path $devCache 'hand-tracking\hand_landmarker'
+$modelDir = Join-Path (Get-Location).Path 'data\models\hand_landmarker'
 $modelUrl = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
-New-Item -ItemType Directory -Path $modelCache, '.\assets' -Force | Out-Null
-$taskPath = Join-Path $modelCache 'hand_landmarker.task'
+New-Item -ItemType Directory -Path $modelDir -Force | Out-Null
+$taskPath = Join-Path $modelDir 'hand_landmarker.task'
 if (-not (Test-Path -LiteralPath $taskPath -PathType Leaf)) {
     Invoke-WebRequest -Uri $modelUrl -OutFile $taskPath
 }
-if (-not (Test-Path -LiteralPath '.\assets\hand_landmarker')) {
-    New-Item -ItemType Junction -Path '.\assets\hand_landmarker' -Target $modelCache | Out-Null
-}
-
 .\run.bat preview
 ```
 
@@ -164,9 +160,7 @@ scripts/             Điểm vào huấn luyện, replay và xuất báo cáo
 tests/               Kiểm thử unittest và fixture mô phỏng
 notebooks/           Phân tích và trình bày thực nghiệm
 docs/                Hướng dẫn, quyết định kỹ thuật và hồ sơ nghiên cứu
-assets/              Vị trí mô hình MediaPipe cục bộ
-data/                Dữ liệu nguồn, dữ liệu đã xử lý và clip legacy
-models/              Checkpoint cục bộ của các thực nghiệm
+data/                Dữ liệu, checkpoint và model MediaPipe cục bộ
 experiments/         Kết quả chạy và log JSONL
 ```
 

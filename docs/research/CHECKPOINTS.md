@@ -1,7 +1,7 @@
 # Checkpoint
 
 - Mô hình chạy chính dùng `configs/ipn_hands_stream7.json`. Cấu hình thu clip tự ghi nằm ở `configs/collection.json`.
-- `models/checkpoints/ipn_hands/baseline/gesture_lstm.pt` lưu baseline GT. `models/checkpoints/ipn_hands/motion/gesture_lstm.pt` lưu biến thể cổ tay tương đối và phản chiếu train.
+- `data/models/checkpoints/ipn_hands/baseline/gesture_lstm.pt` lưu baseline GT. `data/models/checkpoints/ipn_hands/motion/gesture_lstm.pt` lưu biến thể cổ tay tương đối và phản chiếu train.
 - Lịch sử và metadata của các lượt E1–E4 nằm trong `experiments/ipn_hands/runs/`.
 
 Mỗi checkpoint chứa cấu hình mô hình và hợp đồng đặc trưng. Checkpoint IPN còn chứa fingerprint manifest. Mỗi cấu hình trong `configs/` chỉ định checkpoint cho một luồng demo hoặc nghiên cứu. [Cấu trúc dự án](../PROJECT_STRUCTURE.md)
