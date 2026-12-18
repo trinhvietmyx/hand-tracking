@@ -13,7 +13,7 @@ from hand_tracking import camera, landmarks
 from hand_tracking.config import load_config
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "legacy.json"
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "collection.json"
 
 
 class FakeCapture:

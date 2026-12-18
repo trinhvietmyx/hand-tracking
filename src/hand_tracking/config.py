@@ -8,6 +8,9 @@ from pathlib import Path
 from .labels import CLASS_NAMES, ZOOM_CLASS_NAMES
 
 
+DEFAULT_CONFIG = Path("configs/ipn_hands_stream7.json")
+
+
 class ConfigError(ValueError):
     """Configuration cannot be used by the current project contract."""
 

@@ -4,9 +4,9 @@
 
 **BLOCKED — chưa thực hiện webcam evaluation độc lập.** Đã có causal replay trên clip validation công bố, nhưng chưa có số đo FPS, latency thật, lệnh OS sai/lặp hay mất track từ webcam candidate IPN. Replay offline không thay thế lượt thử với camera và người mới.
 
-Điều kiện ngoài workspace còn thiếu: camera chạy với môi trường thực tế và tối thiểu 5 người chưa xuất hiện trong tập train. Vì vậy Phase 7 trong [IMPLEMENTATION_PROGRESS.md](../project/IMPLEMENTATION_PROGRESS.md) chưa đạt; checkpoint IPN chưa được đặt làm mặc định.
+Nghiệm thu độc lập cần camera chạy trong môi trường thực tế và tối thiểu 5 người chưa xuất hiện trong tập train. Ứng dụng hiện mặc định dùng IPN HandS 7 lớp. [Tiến độ nghiệm thu](../project/IMPLEMENTATION_PROGRESS.md)
 
-## Những gì đã tích hợp
+## Hồ sơ bản 5 lớp trước đây
 
 - Candidate config riêng: `configs/ipn_hands_candidate.json`, model LSTM 1×32, input 20×44, nguồn train MediaPipe Hands IPN; `control_enabled=false`.
 - Ứng dụng hiện có đường MediaPipe Hands → chọn tay → chuẩn hóa/trích 44 đặc trưng → buffer causal → classifier → gesture gate → adapter điều khiển.
@@ -33,7 +33,7 @@ Ngày 06/12, thử bộ lọc Up trên cùng 28 video validation. So với bản
 Sau khi có thể chạy camera và người tham gia, tạo một JSONL log mới cho mỗi session:
 
 ```powershell
-.\run.bat --config configs/ipn_hands_candidate.json run --evaluation-log experiments/ipn_hands/realtime/p01_session01.jsonl
+.\run.bat --config configs/ipn_hands_stream7.json run --evaluation-log experiments/ipn_hands/realtime/p01_session01.jsonl
 ```
 
 Lệnh từ chối nếu đường dẫn log đã tồn tại; mỗi người/session cần một tên file duy nhất. Telemetry chỉ lưu metadata máy/cấu hình/checkpoint, thời điểm monotonic, tình trạng tracking, frame interval, prediction/confidence, gate confirmation, trạng thái Control, kết quả dispatch và latency. Không ghi ảnh, video hay landmark thô. Session header có thời gian UTC để đối chiếu; trial label và mã participant ẩn danh nhập riêng trong [realtime_trial_log_template.csv](realtime_trial_log_template.csv).
@@ -48,7 +48,7 @@ Theo tiêu chí trong [MIGRATION_PLAN.md](../project/MIGRATION_PLAN.md):
 
 1. Tuyển ít nhất 5 người chưa xuất hiện trong train; mỗi người thực hiện 10 lượt cho mỗi hướng (LEFT/RIGHT/UP/DOWN) và tối thiểu 5 phút giữ trạng thái nền. Ghi mã người ẩn danh, phiên máy/camera và điều kiện thử.
 2. Bao phủ các mức ánh sáng, khoảng cách, góc tay/camera, tốc độ cử chỉ; thử NOG/cử chỉ ngoài phạm vi, không có tay, mất tracking và chuỗi chưa đủ dài.
-3. Chạy với `configs/ipn_hands_candidate.json`, Control OFF trong hướng dẫn/thử đầu; ghi nhãn từng lượt, thời điểm bắt đầu/kết thúc, kết quả nhận diện, track loss, false activation, duplicate command và command dự định. Chỉ bật phát lệnh OS sau khi người vận hành chủ động bật F8 trong lượt an toàn.
+3. Chạy với `configs/ipn_hands_stream7.json`, Control OFF trong hướng dẫn/thử đầu. Ghi nhãn từng lượt, thời điểm bắt đầu/kết thúc, kết quả nhận diện, track loss, false activation, duplicate command và command dự định. Chỉ bật phát lệnh OS sau khi người vận hành chủ động bật F8 trong lượt an toàn.
 4. Đo FPS và latency p50/p95 từ lúc kết thúc cử chỉ đến lúc hệ thống phát lệnh. Tách model-only latency khỏi toàn pipeline; ghi CPU/GPU, camera, độ phân giải, phiên bản MediaPipe và thời lượng nền. Dùng ngưỡng chung và điều kiện riêng cho Right đã khóa trên validation. Đánh giá độc lập trên lượt webcam mới.
 5. Không lưu video/hình nếu không cần; timestamp và nhãn lượt vẫn đủ để tính metric. Báo cáo số liệu theo từng người và từng hướng, không chỉ trung bình gộp.
 
@@ -62,4 +62,4 @@ Theo tiêu chí trong [MIGRATION_PLAN.md](../project/MIGRATION_PLAN.md):
 | p95 từ kết thúc gesture đến lệnh | ≤500 ms |
 | FPS, mất track, duplicate | Ghi nhận và phân tích theo điều kiện; roadmap chưa đặt ngưỡng số |
 
-Chỉ kết luận PASS khi có log thực tế cho protocol và kiểm tra Control OFF/F8/F9. Nếu tiêu chí chưa đạt, giữ IPN ở chế độ nghiên cứu và legacy làm mặc định. Cần cập nhật báo cáo này cùng [TEST_REPORT.md](TEST_REPORT.md) sau khi có lượt thử thực địa.
+Chỉ kết luận PASS khi có log thực tế cho protocol và kiểm tra Control OFF/F8/F9. Cập nhật báo cáo này cùng [TEST_REPORT.md](TEST_REPORT.md) sau lượt thử thực địa.

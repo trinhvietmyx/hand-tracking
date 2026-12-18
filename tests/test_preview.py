@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from contextlib import nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -13,7 +14,7 @@ from hand_tracking import app, camera, landmarks
 from hand_tracking.config import load_config
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "legacy.json"
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "collection.json"
 
 
 class PreviewTests(unittest.TestCase):
@@ -106,7 +107,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(summary["frames"], 1)
 
     def test_long_ipn_footer_fits_the_camera_frame(self):
-        config = load_config(CONFIG.with_name("ipn_hands_candidate.json"))
+        config = replace(load_config(CONFIG.with_name("ipn_hands_stream7.json")), finger_volume_stream=False)
         image = np.zeros((config.frame_height, config.frame_width, 3), dtype=np.uint8)
         observation = landmarks.HandObservation(None, 0, None, "no_hand")
         footer = "Control OFF | Now: NOG - Non-gesture / other 100.0% | Last confirmed: SCROLL DOWN (9999)"

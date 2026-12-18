@@ -103,7 +103,7 @@ class SampleAlignmentTests(unittest.TestCase):
 class TrainingMetricTests(unittest.TestCase):
     def test_one_epoch_training_logs_validation_metrics_and_writes_best_checkpoint(self):
         project_root = Path(__file__).resolve().parents[1]
-        base = load_config(project_root / "configs/legacy.json")
+        base = load_config(project_root / "configs/collection.json")
         rng = np.random.default_rng(42)
         features = rng.normal(size=(5, base.sequence_length, base.feature_dim)).astype(np.float32)
         labels = np.arange(base.num_classes, dtype=np.int64)

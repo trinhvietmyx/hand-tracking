@@ -65,7 +65,7 @@ def main():
     model, epoch = load_gesture_model(config)
     transfer = {"measured": False}
     if args.legacy_transfer:
-        legacy = load_config(root / "configs/legacy.json")
+        legacy = load_config(root / "configs/collection.json")
         features, targets, _ = load_split(legacy, "test")
         torch.set_num_threads(2)
         with torch.inference_mode():

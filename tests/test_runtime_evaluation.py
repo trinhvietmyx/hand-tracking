@@ -20,6 +20,9 @@ from hand_tracking.labels import Gesture
 from hand_tracking.runtime_evaluation import RuntimeEventLog
 
 
+STREAM_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json"
+
+
 class RuntimeEventLogTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -180,8 +183,7 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         predict.assert_called_once()
 
     def test_model_load_failure_is_written_as_failed_evaluation_session(self):
-        root = Path(__file__).resolve().parents[1]
-        config = load_config(root / "configs" / "ipn_hands_candidate.json")
+        config = load_config(STREAM_CONFIG)
 
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "model-failure.jsonl"
@@ -199,8 +201,7 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
             self.assertEqual(events[-1]["error_type"], "FileNotFoundError")
 
     def test_control_off_logs_confirmed_gesture_as_dry_run_without_sending_action(self):
-        root = Path(__file__).resolve().parents[1]
-        config = load_config(root / "configs" / "ipn_hands_candidate.json")
+        config = load_config(STREAM_CONFIG)
         config = replace(config, stable_ms=1, min_predictions=1)
         image = np.zeros((480, 640, 3), dtype=np.uint8)
 
@@ -276,9 +277,8 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         self, wrist_travel, model_label, confidence=0.995, *,
         sequence=None, config=None, enable_control=True, following_label=None,
     ):
-        root = Path(__file__).resolve().parents[1]
         if config is None:
-            config = load_config(root / "configs" / "ipn_hands_candidate.json")
+            config = self._plain_model_config()
         image = np.zeros((480, 640, 3), dtype=np.uint8)
 
         class FakeCamera:
@@ -368,6 +368,13 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
 
             events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             return config, summary, events, draw_preview.call_args.kwargs["footer"], send_action
+
+    def _plain_model_config(self):
+        return replace(
+            load_config(STREAM_CONFIG), finger_volume_stream=False, throw_motion_assist=False,
+            zoom_in_motion_confidence_threshold=None, gesture_switch_stable_ms=None,
+            zoom_aperture_fallback=False, zoom_rearm_hold_ms=None, up_motion_confidence_threshold=None,
+        )
 
     def test_throw_confirmation_is_visible_in_control_off_preview(self):
         _, summary, events, footer, send_action = self._run_mock_preview(
@@ -508,8 +515,7 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
                 self.assertEqual(summary["runtime_evaluation"]["actions_dispatched"], expected_actions)
 
     def test_zoom_can_confirm_with_a_still_wrist_only_when_fingers_move(self):
-        path = Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_zoom7.json"
-        config = load_config(path)
+        config = self._plain_model_config()
         for label, start, end, banner in (
             (Gesture.ZOOM_IN, 0.2, 1.0, "ZIN - Zoom in"),
             (Gesture.ZOOM_OUT, 1.0, 0.2, "ZOT - Zoom out"),

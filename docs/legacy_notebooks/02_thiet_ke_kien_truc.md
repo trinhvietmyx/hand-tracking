@@ -64,7 +64,7 @@ Clip được chọn             → khung hình / landmark / quỹ đạo / xá
 Kết quả đã so sánh          → Lưu kết quả → hồ sơ lần chạy cục bộ
 ```
 
-1. **Chuẩn bị:** tìm thư mục gốc theo `configs/default.json` và `src/hand_tracking`, kể cả khi JupyterLab được mở từ thư mục `notebooks`. Chọn kernel `.venv`, đọc cấu hình và kiểm tra checkpoint cùng tập validation.
+1. **Chuẩn bị:** tìm thư mục gốc theo `configs/collection.json` và `src/hand_tracking`, kể cả khi JupyterLab được mở từ thư mục `notebooks`. Chọn kernel `.venv`, đọc cấu hình và kiểm tra checkpoint cùng tập validation.
 2. **Tạo bản dự đoán:** đọc một lượt input validation, xác thực shape `[N, 30, 44]`, số lớp và dữ liệu hữu hạn. Giữ thứ tự clip của batch cùng thứ tự hàng trong mảng xác suất `[N, 5]`. Clip hiển thị và ngưỡng đều tham chiếu bản dự đoán này.
 3. **Tương tác:** dropdown chọn clip cập nhật hình và xác suất. Baseline lấy `confidence_threshold` từ cấu hình mặc định, hiện là 0,80. Slider chọn ngưỡng B từ 0,01 đến 1,00, bước 0,01. Nút **So sánh** chạy trên cùng bản dự đoán. Ô code nhận hai giá trị ngưỡng để thực hiện thao tác tương đương.
 4. **Kiểm soát kết quả cũ:** thay slider sau khi so sánh đánh dấu kết quả cũ và yêu cầu chạy lại trước khi lưu. Khi thay checkpoint, đổi cấu hình đầu vào hoặc nạp lại dữ liệu, tạo bản dự đoán mới. Khi tải dữ liệu bị lỗi, hiển thị tên tài nguyên cần kiểm tra và khóa thao tác so sánh hoặc lưu cho đến khi có đầu vào hợp lệ.
@@ -73,7 +73,7 @@ Hai ngưỡng chỉ làm thay đổi trạng thái chấp nhận hoặc từ ch�
 
 ## 4. Cấu hình và địa chỉ lưu hồ sơ
 
-`configs/default.json` vẫn là cấu hình ứng dụng và hợp đồng cho model/đặc trưng. `configs/notebook_threshold.json` dành cho thực nghiệm. Nó chứa đường dẫn đến cấu hình chính, checkpoint `models/checkpoints/legacy/notebook/gesture_lstm.pt`, ngưỡng B khởi tạo và thư mục lưu `experiments/legacy/notebook/runs/`. Các đường dẫn tính từ gốc project. Ngưỡng B khởi tạo bằng baseline để hai cột kết quả ban đầu có thể kiểm tra chéo. Split của notebook đầu tiên cố định là **validation**. Hai ngưỡng thực dùng được ghi vào hồ sơ. `load_config()` tiếp tục đọc đúng schema của `ProjectConfig` và đường dẫn của ứng dụng. Notebook đọc các tùy chọn thực nghiệm riêng rồi chọn checkpoint notebook khi tạo bản cấu hình cho lần chạy. [Loader hiện tại](../../src/hand_tracking/config.py) · [Cấu hình mặc định](../../configs/default.json)
+`configs/collection.json` lưu hợp đồng dữ liệu tự thu của notebook. `configs/notebook_threshold.json` dành cho thực nghiệm. Nó chứa đường dẫn đến cấu hình chính, checkpoint do notebook huấn luyện tại `D:/DataApp/DevCache/hand-tracking/local-collection/model.pt`, ngưỡng B khởi tạo và thư mục lưu `experiments/legacy/notebook/runs/`. Các đường dẫn tính từ gốc project. Ngưỡng B khởi tạo bằng baseline để hai cột kết quả ban đầu có thể kiểm tra chéo. Split của notebook đầu tiên cố định là **validation**. Hai ngưỡng thực dùng được ghi vào hồ sơ. `load_config()` tiếp tục đọc đúng schema của `ProjectConfig` và đường dẫn của ứng dụng. Notebook đọc các tùy chọn thực nghiệm riêng rồi chọn checkpoint notebook khi tạo bản cấu hình cho lần chạy. [Loader hiện tại](../../src/hand_tracking/config.py) · [Cấu hình bộ tự thu](../../configs/collection.json)
 
 Mỗi lần lưu tạo thư mục mới có mã kết hợp thời gian UTC và hậu tố duy nhất. Có thể ghi các file vào thư mục tạm cùng cấp, rồi đổi sang tên cuối cùng sau khi ghi thành công để tránh đọc nhầm hồ sơ chưa hoàn tất.
 

@@ -6,15 +6,15 @@ import json
 from pathlib import Path
 import sys
 
-from hand_tracking.config import load_config
+from hand_tracking.config import DEFAULT_CONFIG, load_config
 from hand_tracking.runtime_replay import DEFAULT_THRESHOLDS, replay_validation
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--config", type=Path, default=Path("configs/ipn_hands_candidate.json"),
-        help="Candidate MPHands config (default: configs/ipn_hands_candidate.json).",
+        "--config", type=Path, default=DEFAULT_CONFIG,
+        help=f"IPN HandS model configuration (default: {DEFAULT_CONFIG.as_posix()}).",
     )
     parser.add_argument(
         "--thresholds", type=float, nargs="+", default=list(DEFAULT_THRESHOLDS),
@@ -22,7 +22,7 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--output", type=Path,
-        default=Path("experiments/ipn_hands/runs/runtime_validation_20261126_v2.json"),
+        default=Path("D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/runtime_validation.json"),
         help="New report path; an existing report is never overwritten.",
     )
     args = parser.parse_args(argv)

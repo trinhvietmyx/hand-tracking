@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory, mkdtemp
 
 import torch
 
-from hand_tracking.config import load_config
+from hand_tracking.config import DEFAULT_CONFIG, load_config
 from hand_tracking.evaluation import evaluate_split
 from hand_tracking.ipn_sources import checksum
 from hand_tracking.runtime_replay import replay_validation
@@ -27,7 +27,7 @@ def write_json(path, payload):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path("configs/ipn_hands_zoom7.json"))
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--reuse-runs", type=Path, help="Evaluate existing per-seed checkpoints from this dataset.")
     args = parser.parse_args()

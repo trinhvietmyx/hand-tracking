@@ -1,27 +1,18 @@
 # Checkpoint
 
-- `models/checkpoints/legacy/gesture_lstm.pt` dùng cho demo legacy. `models/checkpoints/legacy/notebook/gesture_lstm.pt` dùng trong notebook legacy.
+- Mô hình chạy chính dùng `configs/ipn_hands_stream7.json`. Cấu hình thu clip tự ghi nằm ở `configs/collection.json`.
 - `models/checkpoints/ipn_hands/baseline/gesture_lstm.pt` lưu baseline GT. `models/checkpoints/ipn_hands/motion/gesture_lstm.pt` lưu biến thể cổ tay tương đối và phản chiếu train.
-- Checkpoint của mỗi lượt E1–E4 nằm cạnh lịch sử và metadata lượt đó trong `experiments/ipn_hands/runs/`. Cấu hình ứng viên trỏ trực tiếp đến checkpoint E4 đã khóa.
+- Lịch sử và metadata của các lượt E1–E4 nằm trong `experiments/ipn_hands/runs/`.
 
 Mỗi checkpoint chứa cấu hình mô hình và hợp đồng đặc trưng. Checkpoint IPN còn chứa fingerprint manifest. Mỗi cấu hình trong `configs/` chỉ định checkpoint cho một luồng demo hoặc nghiên cứu. [Cấu trúc dự án](../PROJECT_STRUCTURE.md)
 
-## IPN HandS 7 lớp
+## Kết quả lưu của bản đối chứng IPN HandS 7 lớp
 
-Cấu hình đối chứng [ipn_hands_zoom7.json](../../configs/ipn_hands_zoom7.json) dùng LSTM một tầng, 32 đơn vị ẩn và 20 khung hình. Nó tách `ZIN` và `ZOT` khỏi nền, giữ mã và lệnh của bốn hướng Throw. Khi bật điều khiển, `ZIN` gửi phím tăng âm lượng hệ thống và `ZOT` gửi phím giảm âm lượng hệ thống. Bộ lọc Zoom kiểm tra thay đổi khoảng cách ngón cái tới đầu ngón trỏ và ngón giữa, nên động tác vẫn có thể xác nhận khi cổ tay đứng yên. [Nhãn nguồn IPN HandS](https://github.com/GibranBenitez/IPN-hand/blob/master/README_HandS.md#temporal-annotations) · [Chạy bản đối chứng và ghi log](../evaluation/IPN7_WEBCAM_PILOT.md#thu-phiên-thử)
+Bản đối chứng đã ngừng sử dụng từng dùng LSTM một tầng, 32 đơn vị ẩn và 20 khung hình, gồm `ZIN`, `ZOT`, bốn hướng Throw và lớp nền. [Nhãn nguồn IPN HandS](https://github.com/GibranBenitez/IPN-hand/blob/master/README_HandS.md#temporal-annotations)
 
-Các tệp sinh ra nằm dưới `D:/DataApp/DevCache/hand-tracking/ipn-hands-zoom7/`. Bộ dữ liệu có 9.099 mẫu train, 1.756 validation và 4.571 test. Train có 103 mẫu Zoom in và 91 mẫu Zoom out trước phản chiếu. Checkpoint ở `candidate/model.pt`, kèm `selection.json`, `training_history.json` và `validation.json`. Macro-F1 validation của seed 42, 123 và 2026 lần lượt là **0,6800**, **0,5818** và **0,5146**. Seed 42, epoch 22 được chọn. Các lượt huấn luyện giữ nguyên chia người và không chấm tập test.
+Hồ sơ huấn luyện nằm dưới `D:/DataApp/DevCache/hand-tracking/ipn-hands-zoom7/`. Bộ dữ liệu có 9.099 mẫu train, 1.756 validation và 4.571 test. Train có 103 mẫu Zoom in và 91 mẫu Zoom out trước phản chiếu. Macro-F1 validation của seed 42, 123 và 2026 lần lượt là **0,6800**, **0,5818** và **0,5146**. Seed 42, epoch 22 được chọn. Các lượt huấn luyện giữ nguyên chia người và không chấm tập test.
 
-Trên 1.756 cửa sổ validation, Zoom in có precision/recall **45,0% / 93,1%**, Zoom out có precision/recall **31,4% / 94,1%**. Trong replay liên tục qua bộ lọc ở ngưỡng 0,98, ứng dụng xác nhận đúng **16/33 Zoom in**, **11/30 Zoom out** và **16/112 Throw**. Replay ghi 10 xác nhận nhầm trong khoảng 59,3 phút nền và 0 xác nhận lặp. Đây là kết quả offline. Cấu hình 7 lớp dành cho thử nghiệm webcam.
-
-Để chạy lại từ thư mục dự án với thư mục dữ liệu và ứng viên mới:
-
-```powershell
-.\run.bat --config configs/ipn_hands_zoom7.json ipn-prepare --seed 42 --validation-subjects 7
-.\.venv\Scripts\python.exe scripts/train_ipn_zoom.py --threads 2
-```
-
-Hai lệnh từ chối ghi đè thư mục dữ liệu hoặc thư mục ứng viên đã có. Sửa `processed_dir`, `output_dir` và `checkpoint_path` trong một cấu hình mới nếu cần bảo toàn các kết quả hiện tại khi chạy lại.
+Trên 1.756 cửa sổ validation, Zoom in có precision/recall **45,0% / 93,1%**, Zoom out có precision/recall **31,4% / 94,1%**. Trong replay liên tục qua bộ lọc ở ngưỡng 0,98, ứng dụng xác nhận đúng **16/33 Zoom in**, **11/30 Zoom out** và **16/112 Throw**. Replay ghi 10 xác nhận nhầm trong khoảng 59,3 phút nền và 0 xác nhận lặp.
 
 ## Ứng viên xác nhận nhanh 7 lớp
 
@@ -132,9 +123,9 @@ Mục **1** theo dõi khoảng cách từ ngón cái đến ngón trỏ và ngó
 
 Bản thử trước dùng một dự đoán LSTM cùng chiều từ **0,97** để xác nhận chuyển động ngón tay. Bản đó đạt **88/175** lượt đúng và **14 kích hoạt nhầm trên 59,3 phút nền** trong 28 video validation. Các báo cáo của bản thử nằm tại `D:/DataApp/DevCache/hand-tracking/webcam-review/finger-stream-20261216/`.
 
-## Huấn luyện theo luồng IPN HandS
+## Kết quả lưu của bản huấn luyện theo luồng IPN HandS
 
-Bản huấn luyện theo luồng liên tục dùng [ipn_hands_continuous7.json](../../configs/ipn_hands_continuous7.json). Sáu cử chỉ điều khiển dùng nhãn nguồn `TLT`, `TRT`, `TUP`, `TDN`, `ZIN`, `ZOT`. `NOG` và các động tác ngoài phạm vi được gộp vào cùng một lớp nền. Nhãn của mỗi cửa sổ train lấy từ đoạn chú thích tại thời điểm quan sát cuối cửa sổ.
+Bản thử nghiệm này đã ngừng sử dụng. Sáu cử chỉ điều khiển dùng nhãn nguồn `TLT`, `TRT`, `TUP`, `TDN`, `ZIN`, `ZOT`. `NOG` và các động tác ngoài phạm vi được gộp vào cùng một lớp nền. Nhãn của mỗi cửa sổ train lấy từ đoạn chú thích tại thời điểm quan sát cuối cửa sổ.
 
 Bản huấn luyện này tạo cửa sổ từ chuỗi video đang chạy bằng cùng bộ đệm và quy tắc mất dấu ngắn như replay. Tập train có **12.171 cửa sổ**, trong đó **69** cửa sổ có ngữ cảnh chứa hai hoặc nhiều lớp điều khiển khác nhau và **737** cửa sổ nền còn chứa chuyển động của cử chỉ trước đó. Cách chia người và các tệp cửa sổ validation/test giống bản xác nhận nhanh. Replay trên video validation báo thêm số cặp cử chỉ khác loại liền nhau được nhận đúng cả hai theo thứ tự.
 
@@ -149,14 +140,3 @@ Trên cùng **28 video validation**, ứng viên seed **2026**, epoch **14**, �
 | Lệnh trùng | 0 | 0 |
 
 Sáu cặp liền nhau trong tập này đều là hai nhãn Zoom. Kết quả chưa đo được khả năng đổi liên tiếp giữa các hướng Throw trên webcam. Ở ngưỡng 0,94, seed 2026 nhận đúng 90/175 lượt và 2/6 cặp, nhưng phát 15 lệnh nhầm trên nền. Bản luồng liên tục dùng 0,98 để giảm số lệnh nhầm. Báo cáo đã chọn nằm tại `D:/DataApp/DevCache/hand-tracking/ipn-hands-continuous7/candidate_098/runtime_validation.json`.
-
-Từ thư mục dự án, chạy các lệnh sau để tạo dữ liệu và chọn checkpoint nếu thư mục đích chưa có. Quá trình chọn seed dùng F1 theo sự kiện trên validation và ghi báo cáo vào thư mục checkpoint.
-
-```powershell
-$env:PYTHONPATH = 'src'
-$ipn = 'configs/ipn_hands_continuous7.json'
-.\run.bat --config $ipn ipn-prepare --seed 42 --validation-subjects 7
-.\.venv\Scripts\python.exe scripts/train_ipn_zoom.py --config $ipn --threads 2
-```
-
-Khi so sánh webcam, chạy bản luồng liên tục bằng dòng lệnh và mô hình chính bằng mục **1**. Giữ cùng động tác và điều kiện ghi hình. [Cách thu phiên thử](../evaluation/IPN7_WEBCAM_PILOT.md#thu-phiên-thử)

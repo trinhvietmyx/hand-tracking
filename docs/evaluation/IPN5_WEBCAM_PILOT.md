@@ -1,34 +1,12 @@
 # Kịch bản thử webcam IPN HandS 5 lớp
 
-Buổi thử kỹ thuật gồm **40 lượt cử chỉ của một người** và **5 phút nền**. Dùng [CSV đã điền thứ tự lượt](ipn5_webcam_pilot_trials.csv) và `configs/ipn_hands_candidate.json`. Có thể dùng kết quả để chọn cấu hình demo và ghi nhận lỗi. Giao thức [nghiệm thu độc lập](REALTIME_EVALUATION.md#protocol-cần-chạy) cần tối thiểu 5 người mới.
+Hồ sơ lưu của bản 5 lớp đã ngừng sử dụng gồm **40 lượt cử chỉ của một người**, **5 phút nền** và [CSV thứ tự lượt](ipn5_webcam_pilot_trials.csv). Với phiên mới, dùng [quy trình thử IPN HandS 7 lớp](IPN7_WEBCAM_PILOT.md).
 
 ## Chuẩn bị và ghi log
 
 - Chọn một tay và giữ nguyên trong phiên. Đặt camera ngang tầm tay, đo khoảng cách từ tay ở vị trí nghỉ đến camera. Hướng trái/phải tính theo ảnh xem trước đã lật gương.
 - Mở tài liệu hoặc ứng dụng thử với nội dung có thể chuyển trang và cuộn. Bấm thử phím `Left`/`Right` và con lăn ở vị trí giữa nội dung. Nếu cần hai ứng dụng, hướng ngang dùng trình chiếu, hướng dọc dùng một trang dài. Giữ ứng dụng đích có focus và đặt con trỏ trên vùng cuộn trước khi bắt đầu lượt.
 - Khởi động ở Control OFF. Làm nóng một lượt mỗi hướng ngoài 40 lượt để kiểm tra tay, vùng nhìn và việc ứng dụng đích đứng yên khi Control OFF. Bật F8 trước khi bắt đầu đo. Giữ Control ON trong 40 lượt và 5 phút nền. Dùng F8 để tạm dừng khi cần chỉnh máy hoặc ứng dụng. Bật lại trước lượt kế tiếp. Dùng F9 để kết thúc phiên.
-
-Chạy đoạn sau trong PowerShell tại thư mục gốc repo. Đổi `P01` thành mã ẩn danh của người thử nếu cần. Mỗi lần chạy tạo một thư mục riêng trên ổ D, điền mã phiên vào CSV và lưu JSONL cạnh CSV.
-
-```powershell
-$participant = 'P01'
-$sessionId = 'ipn5_{0}_{1}' -f $participant, (Get-Date -Format 'yyyyMMdd_HHmmss_fff')
-$sessionDir = Join-Path 'D:\DataApp\DevCache\hand-tracking\webcam-ipn5' $sessionId
-$null = New-Item -ItemType Directory -Path $sessionDir -ErrorAction Stop
-$csvPath = Join-Path $sessionDir 'trials.csv'
-$logPath = Join-Path $sessionDir "$sessionId.jsonl"
-
-Import-Csv -LiteralPath '.\docs\evaluation\ipn5_webcam_pilot_trials.csv' -Encoding UTF8 |
-    ForEach-Object {
-        $_.session_id = $sessionId
-        $_.participant_code = $participant
-        $_
-    } | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8 -NoClobber -ErrorAction Stop
-
-Write-Host "CSV: $csvPath"
-Write-Host "JSONL: $logPath"
-.\run.bat --config configs/ipn_hands_candidate.json run --evaluation-log "$logPath"
-```
 
 ## 40 lượt cử chỉ
 

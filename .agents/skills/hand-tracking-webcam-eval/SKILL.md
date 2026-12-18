@@ -9,7 +9,7 @@ Chạy lệnh từ thư mục gốc repo. Dùng [quy trình thử webcam IPN 7 l
 
 ## Chọn cấu hình và dữ liệu
 
-- Dùng cấu hình người dùng chỉ định. Cặp mặc định gồm `configs/ipn_hands_stream7.json` (mục **1**) và bản đối chứng `configs/ipn_hands_zoom7.json`. Khi thử bản huấn luyện theo luồng liên tục, chọn `configs/ipn_hands_continuous7.json`.
+- Dùng `configs/ipn_hands_stream7.json` (mục **1**) cho lượt thử mặc định. Dùng cấu hình khác khi người dùng cung cấp và chỉ định cấu hình đó.
 - Nếu đã có báo cáo JSON của `score`, dùng báo cáo đó. Nếu có JSONL và CSV, chấm từng cặp cùng `session_id`. Đối chiếu cấu hình theo thông tin lúc chạy hoặc nhật ký phiên và đối chiếu `checkpoint_sha256` khi có. Tên log tự đặt và hash checkpoint riêng lẻ có thể chưa đủ để xác định cấu hình. Ghi rõ phiên nào chưa xác định được cấu hình trước khi so sánh theo nhóm.
 - Nếu cần thu mới, mỗi cấu hình có phiên riêng. Giữ cùng người thử, camera, góc, khoảng cách, ánh sáng, tay thuận và cách thực hiện. Ghi lại thứ tự chạy và mọi khác biệt. Phiên chuẩn dùng 10 lượt cho mỗi cử chỉ Throw trái/phải/lên/xuống và hai cử chỉ Zoom, cùng 5 phút nền. Nếu rút ngắn, dùng cùng số lượt và thời lượng nền cho các cấu hình, rồi ghi rõ đây là phiên rút gọn.
 

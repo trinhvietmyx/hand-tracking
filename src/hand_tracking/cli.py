@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 
 from . import __version__
-from .config import ConfigError, load_config
+from .config import ConfigError, DEFAULT_CONFIG, load_config
 from .labels import CLASS_NAMES, Gesture
 
 
@@ -21,8 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument(
-        "--config", type=Path, default=Path("configs/default.json"),
-        help="Configuration in <project>/configs/ (default: configs/default.json).",
+        "--config", type=Path,
+        help=f"Configuration in <project>/configs/ (default: {DEFAULT_CONFIG.as_posix()}).",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="Check configuration and resource paths; no hardware access.")
@@ -76,8 +76,10 @@ def main(argv: list[str] | None = None) -> int:
     for command, module in pending.items():
         commands.add_parser(command, help=f"Planned entry point; implement {module} first.")
     arguments = parser.parse_args(argv)
+    if arguments.command == "train" and arguments.config is None:
+        parser.error("train requires --config with an explicit checkpoint path.")
     try:
-        config = load_config(arguments.config)
+        config = load_config(arguments.config or DEFAULT_CONFIG)
     except ConfigError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 2
@@ -85,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.command in ("ipn-download", "ipn-prepare"):
         try:
             if config.dataset_source != "ipn_hands":
-                raise ValueError("Select --config configs/ipn_hands.json.")
+                raise ValueError(f"Select --config {DEFAULT_CONFIG.as_posix()}.")
             if arguments.command == "ipn-download":
                 from .ipn_sources import download_sources
 
@@ -104,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if (config.dataset_source == "ipn_hands"
             and arguments.command in ("collect", "dataset-remove", "dataset-restore")):
-        print("Manual collection tools require --config configs/legacy.json.", file=sys.stderr)
+        print("Manual collection tools require --config configs/collection.json.", file=sys.stderr)
         return 2
 
     if arguments.command == "train":

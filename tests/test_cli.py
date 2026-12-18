@@ -1,7 +1,7 @@
 """Check real CLI boundaries: paths, incompatible config and pending commands."""
 
 import json
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import os
 from pathlib import Path
@@ -23,8 +23,9 @@ class CliTests(unittest.TestCase):
         self.config_path = self.root / "configs" / "default.json"
         self.config_path.parent.mkdir(parents=True)
         self.values = json.loads(
-            (PROJECT_ROOT / "configs" / "legacy.json").read_text(encoding="utf-8")
+            (PROJECT_ROOT / "configs" / "collection.json").read_text(encoding="utf-8")
         )
+        self.values["checkpoint_path"] = "models/collection.pt"
         self.cwd = Path(self.temp.name) / "another-directory"
         self.cwd.mkdir()
 
@@ -51,6 +52,25 @@ class CliTests(unittest.TestCase):
         self.assertEqual(Path(report["paths"]["raw_dir"]), self.root / "data" / "legacy" / "raw")
         self.assertFalse(report["control_enabled"])
         self.assertFalse(report["resources"]["checkpoint"]["exists"])
+
+    def test_default_cli_selects_main_seven_class_model(self):
+        from hand_tracking.cli import main
+
+        stream = io.StringIO()
+        with redirect_stdout(stream):
+            self.assertEqual(main(["check"]), 0)
+        report = json.loads(stream.getvalue())
+        self.assertEqual(report["dataset_source"], "ipn_hands")
+        self.assertEqual(len(report["class_names"]), 7)
+
+    def test_train_requires_an_explicit_config(self):
+        from hand_tracking.cli import main
+
+        errors = io.StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit) as failure:
+            main(["train"])
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("train requires --config", errors.getvalue())
 
     def test_rejects_incompatible_model_and_invalid_numeric_settings(self):
         invalid_values = (

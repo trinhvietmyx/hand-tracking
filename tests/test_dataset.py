@@ -14,7 +14,7 @@ from hand_tracking.config import load_config
 from hand_tracking.labels import Gesture
 
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "legacy.json"
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "collection.json"
 
 
 def temporary_config(root):

@@ -114,6 +114,8 @@ def load_threshold_settings(project_root: Path) -> ThresholdSettings:
     paths = {}
     for key in ("project_config", "checkpoint_path", "runs_dir"):
         value = values[key]
+        if key == "checkpoint_path" and value is None:
+            continue
         if not isinstance(value, str) or not value.strip() or Path(value).is_absolute():
             raise ValueError(f"{key} phải là đường dẫn tương đối từ gốc project.")
         resolved = (root / value).resolve()
@@ -126,7 +128,8 @@ def load_threshold_settings(project_root: Path) -> ThresholdSettings:
     config = load_config(paths["project_config"])
     if config.project_root != root:
         raise ValueError("Cấu hình chính phải ở trong thư mục configs của project.")
-    config = replace(config, checkpoint_path=paths["checkpoint_path"])
+    if "checkpoint_path" in paths:
+        config = replace(config, checkpoint_path=paths["checkpoint_path"])
     candidate = values["threshold_b"]
     threshold_b = config.confidence_threshold if candidate is None else _threshold(candidate)
     return ThresholdSettings(config, paths["runs_dir"], threshold_b)

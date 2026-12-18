@@ -7,7 +7,7 @@
 Tại thư mục Hand-Tracking, chạy:
 
 ```powershell
-.\.venv\Scripts\python.exe -m hand_tracking collect --session pilot_01 --split train --count 10
+.\.venv\Scripts\python.exe -m hand_tracking --config configs/collection.json collect --session pilot_01 --split train --count 10
 ```
 
 Đây là mục tiêu **10 clip hợp lệ mỗi nhãn trong phiên pilot_01**, tổng 50 clip. Thứ tự mặc định: BACKGROUND, SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN. Chương trình chuyển sang nhãn kế tiếp sau khi đủ số lượng.
@@ -37,8 +37,8 @@ Nếu thu ở buổi khác, dùng session mới thay vì tái sử dụng tên c
 Chỉ thu một nhãn, hoặc dùng camera khác:
 
 ```powershell
-.\.venv\Scripts\python.exe -m hand_tracking collect --session pilot_01 --split train --count 10 --label SWIPE_LEFT
-.\.venv\Scripts\python.exe -m hand_tracking collect --session pilot_01 --split train --count 10 --camera-index 1
+.\.venv\Scripts\python.exe -m hand_tracking --config configs/collection.json collect --session pilot_01 --split train --count 10 --label SWIPE_LEFT
+.\.venv\Scripts\python.exe -m hand_tracking --config configs/collection.json collect --session pilot_01 --split train --count 10 --camera-index 1
 ```
 
 `--countdown` đổi số giây chuẩn bị; mặc định hai giây. Nên giữ mặc định khi mới tập thu.
@@ -46,7 +46,7 @@ Chỉ thu một nhãn, hoặc dùng camera khác:
 ## Sau khi thu
 
 ```powershell
-.\.venv\Scripts\python.exe -m hand_tracking dataset-check --split train
+.\.venv\Scripts\python.exe -m hand_tracking --config configs/collection.json dataset-check --split train
 ```
 
 Lệnh kiểm tra manifest và NPZ, đối chiếu nhãn/phiên/split/thông số, xác nhận video gốc còn tồn tại và báo số clip theo lớp. Sau pilot đầy đủ, nếu chưa có dữ liệu khác trong train, kết quả mong đợi là `samples: 50`, `input_shape: [50,30,44]` và mười clip ở mỗi nhãn.
@@ -62,13 +62,13 @@ Thoát cửa sổ collect trước khi sửa dữ liệu. Giữ nguyên năm nh�
 Ví dụ muốn bỏ mẫu SWIPE_LEFT vừa thu cuối cùng trong pilot_01:
 
 ```powershell
-.\.venv\Scripts\python.exe -m hand_tracking dataset-remove --session pilot_01 --split train --label SWIPE_LEFT --last
+.\.venv\Scripts\python.exe -m hand_tracking --config configs/collection.json dataset-remove --session pilot_01 --split train --label SWIPE_LEFT --last
 ```
 
 Lệnh trên chỉ xem trước: `matched` là số mẫu được chọn, `applied: false` nghĩa là dữ liệu còn nguyên. Thêm `--apply` để thực hiện:
 
 ```powershell
-.\.venv\Scripts\python.exe -m hand_tracking dataset-remove --session pilot_01 --split train --label SWIPE_LEFT --last --apply
+.\.venv\Scripts\python.exe -m hand_tracking --config configs/collection.json dataset-remove --session pilot_01 --split train --label SWIPE_LEFT --last --apply
 ```
 
 Nếu muốn bỏ **toàn bộ mẫu của nhãn SWIPE_LEFT trong phiên pilot_01**, dùng cùng lệnh nhưng bỏ `--last`. Thay SWIPE_LEFT bằng BACKGROUND, SWIPE_RIGHT, SWIPE_UP hoặc SWIPE_DOWN tùy nhãn cần thu lại. Các nhãn và phiên khác được giữ nguyên.
@@ -76,7 +76,7 @@ Nếu muốn bỏ **toàn bộ mẫu của nhãn SWIPE_LEFT trong phiên pilot_0
 Sau đó thu lại đúng nhãn:
 
 ```powershell
-.\.venv\Scripts\python.exe -m hand_tracking collect --session pilot_01 --split train --count 10 --label SWIPE_LEFT
+.\.venv\Scripts\python.exe -m hand_tracking --config configs/collection.json collect --session pilot_01 --split train --count 10 --label SWIPE_LEFT
 ```
 
 Collector đếm lại số mẫu đang còn và bù đến mười mẫu. Session metadata vẫn được giữ để đảm bảo hợp đồng tiền xử lý không đổi.
@@ -86,7 +86,7 @@ Các tệp bị bỏ được chuyển vào `data/legacy/removed/<removal_id>/`,
 Nếu bỏ nhầm, khôi phục bằng lệnh sau; thay MA_BACKUP bằng removal_id đã nhận:
 
 ```powershell
-.\.venv\Scripts\python.exe -m hand_tracking dataset-restore --backup-id MA_BACKUP --apply
+.\.venv\Scripts\python.exe -m hand_tracking --config configs/collection.json dataset-restore --backup-id MA_BACKUP --apply
 ```
 
 Bỏ `--apply` để chỉ xem trước. Restore ghép lại những clip đã bỏ, giữ các mẫu mới thu sau đó; nếu tệp hoặc clip_id gốc đã tồn tại thì từ chối ghi đè. Không chép đè manifest_before.csv lên manifest hiện tại vì sẽ làm mất chỉ mục các mẫu mới.

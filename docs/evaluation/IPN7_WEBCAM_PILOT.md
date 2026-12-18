@@ -4,16 +4,7 @@ Phiên thử sơ bộ gồm **60 lượt**, chia đều cho bốn hướng Throw
 
 ## Thu phiên thử
 
-Mở [run.bat](../../run.bat) và chọn **1** để chạy mô hình chính. Khi thử bản đối chứng, chạy từ PowerShell ở thư mục dự án. Đổi `$config` thành `configs/ipn_hands_continuous7.json` để thử bản huấn luyện theo luồng liên tục.
-
-```powershell
-$config = 'configs/ipn_hands_zoom7.json'
-$root = 'D:\DataApp\DevCache\hand-tracking\webcam-ipn7'
-New-Item -ItemType Directory -Path $root -Force | Out-Null
-$log = Join-Path $root ('ipn7_{0}.jsonl' -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
-Write-Host $log
-.\run.bat --config $config run --evaluation-log $log
-```
+Mở [run.bat](../../run.bat) và chọn **1** để chạy mô hình IPN HandS 7 lớp. Menu in đường dẫn JSONL của phiên thử.
 
 1. Giữ **Control OFF** trong toàn bộ phiên. Đợi cửa sổ camera hiện, đưa một tay vào khung hình rồi mở PowerShell thứ hai từ thư mục dự án.
 2. Dán đường dẫn log của phiên vào biến `$log`. Chạy các lệnh sau để tự đánh dấu và lưu CSV riêng trên ổ D.
@@ -51,4 +42,4 @@ Sau một `ZIN` đã xác nhận và khoảng giữ ngón, mục **1** dùng ng�
 - `background_confirmations_per_minute` tính kích hoạt nhầm trên khoảng nền đã đánh dấu. `confirmations_between_trials` ghi các xác nhận ngoài các khoảng chấm. Chọn một tên phiên riêng cho mỗi lần lặp để giữ được cả hai báo cáo.
 - Mốc bấm tay cho biết khoảng chấm gần đúng. Các số này mô tả xác nhận của bộ lọc ở Control OFF. Kiểm tra lệnh thật như chuyển slide, cuộn trang hoặc điều chỉnh âm lượng ở một phiên Control ON riêng và đối chiếu `action_dispatched`.
 
-Cử chỉ **ZIN** tăng âm lượng (`VOLUME UP`) và **ZOT** giảm âm lượng (`VOLUME DOWN`). Khi Control ON, `Last confirmed` hiển thị lệnh đã gửi. [Lệnh và checkpoint](../research/CHECKPOINTS.md#ipn-hands-7-lớp)
+Cử chỉ **ZIN** tăng âm lượng (`VOLUME UP`) và **ZOT** giảm âm lượng (`VOLUME DOWN`). Khi Control ON, `Last` hiển thị lệnh đã gửi. [Lệnh và checkpoint](../research/CHECKPOINTS.md#ứng-viên-xác-nhận-nhanh-7-lớp)

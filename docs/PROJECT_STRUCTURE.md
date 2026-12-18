@@ -79,7 +79,7 @@ Các thư mục dữ liệu và kết quả cục bộ xuất hiện khi có t�
 ## Vai trò và quy ước
 
 - Mỗi thư mục dưới `data/processed/ipn_hands/<nguồn>/len<N>/` chứa một `manifest.json` và ba NPZ `train`, `validation`, `test`. GT là landmark đã hiệu chỉnh. MediaPipe Hands là dự đoán do tác giả cung cấp. Annotation thời gian dùng chung từ archive phát hành. [Hướng dẫn dữ liệu](data/DATASET_GUIDE.md)
-- `configs/default.json` và `configs/legacy.json` dùng checkpoint demo legacy. `ipn_hands_baseline.json` và `ipn_hands.json` dùng cùng tập GT 30 bước với checkpoint riêng. `ipn_hands_candidate.json` dùng MediaPipe Hands 20 bước và trỏ tới checkpoint đã khóa trong lượt E4. `ipn_experiment_plan.json` giải quyết các biến thể theo nguồn và số bước.
+- `configs/ipn_hands_stream7.json` cấu hình mô hình chính cho menu và dòng lệnh. `configs/collection.json` phục vụ thu và quản lý clip tự ghi. `ipn_hands_baseline.json`, `ipn_hands.json` và `ipn_experiment_plan.json` phục vụ nghiên cứu dữ liệu IPN HandS.
 - `models/checkpoints/` chứa checkpoint độc lập. Mỗi lượt E1–E4 giữ checkpoint, log, cấu hình và checksum cùng nhau dưới `experiments/ipn_hands/runs/` để kiểm tra lại hồ sơ. [Checkpoint](research/CHECKPOINTS.md) · [Kết quả thực nghiệm](research/EXPERIMENT_ARTIFACTS.md)
 - `src/hand_tracking/` chứa bộ đọc dữ liệu, đặc trưng, mô hình, huấn luyện, đánh giá và ứng dụng. `scripts/` chứa các điểm vào của quy trình nghiên cứu, còn `notebooks/` chứa các notebook để phân tích và trình bày.
 - Các manifest, NPZ, checkpoint, ZIP, báo cáo máy và log lịch sử giữ byte gốc. Khi cần đối chiếu một đường dẫn cũ trong artifact, dùng bản đồ dưới đây. Bộ đọc và công cụ thu/khôi phục legacy đọc được các đường dẫn đã lưu trước đây.

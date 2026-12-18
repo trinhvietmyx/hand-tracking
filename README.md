@@ -84,7 +84,7 @@ Chạy `run.bat` để mở menu. Chế độ nhận diện cần checkpoint LST
 - **2 · Xem trước camera.** Hiển thị camera và điểm mốc bàn tay.
 - **3 · Chạy kiểm thử tự động.**
 
-Các cấu hình đối chứng dùng dòng lệnh để tái lập kết quả nghiên cứu. [Hướng dẫn thử webcam](docs/evaluation/IPN7_WEBCAM_PILOT.md)
+Quy trình thử webcam dùng mô hình IPN HandS 7 lớp đang chạy trong menu. [Hướng dẫn thử webcam](docs/evaluation/IPN7_WEBCAM_PILOT.md)
 
 Mở ngón (`ZIN – Zoom in`) để **tăng âm lượng hệ thống**. Chụm ngón (`ZOT – Zoom out`) để **giảm âm lượng hệ thống**. Mỗi lượt xác nhận gửi một phím âm lượng.
 
@@ -139,7 +139,7 @@ Nghiên cứu dùng dữ liệu từ **50 người**, chia theo người thành 
 <summary><strong>Tái lập thí nghiệm E1–E4 và phát lại validation</strong></summary>
 
 ```powershell
-.\run.bat --config configs/ipn_hands.json ipn-download --include-mphands
+.\run.bat --config configs/ipn_hands_stream7.json ipn-download --include-mphands
 .\.venv\Scripts\python.exe scripts/run_ipn_experiments.py --stage prepare
 .\.venv\Scripts\python.exe scripts/run_ipn_experiments.py --stage e1
 .\.venv\Scripts\python.exe scripts/run_ipn_experiments.py --stage e2
@@ -150,13 +150,13 @@ Nghiên cứu dùng dữ liệu từ **50 người**, chia theo người thành 
 Ba ZIP nguồn được kiểm tra checksum trước khi tạo các split NPZ. E1 so sánh nguồn điểm mốc và biểu diễn chuyển động. E2 khảo sát số tầng LSTM. E3 khảo sát kích thước ẩn và độ dài chuỗi. E4 đối chiếu ứng viên và baseline trên validation qua ba seed. [Hướng dẫn dữ liệu](docs/data/DATASET_GUIDE.md) · [Kế hoạch E1–E4](docs/research/EXPERIMENT_PLAN.md)
 
 ```powershell
-$ipnConfig = "configs/ipn_hands_candidate.json"
+$ipnConfig = "configs/ipn_hands_stream7.json"
 .\run.bat --config $ipnConfig dataset-check --split validation
-$reportPath = "experiments/ipn_hands/runs/runtime_validation_tai_lap.json"
-.\.venv\Scripts\python.exe scripts/evaluate_ipn_runtime_gate.py --output $reportPath
+$reportPath = "D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/runtime_validation_tai_lap.json"
+.\.venv\Scripts\python.exe scripts/evaluate_ipn_runtime_gate.py --config $ipnConfig --thresholds 0.99 --output $reportPath
 ```
 
-Chọn đường dẫn JSON mới cho mỗi lần phát lại.
+Chọn đường dẫn JSON mới cho mỗi lần phát lại mô hình chính.
 
 </details>
 

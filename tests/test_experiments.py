@@ -32,7 +32,7 @@ class CountingModel(torch.nn.Module):
 def prediction_fixture(root):
     configs = root / "configs"
     configs.mkdir()
-    config = Path(__file__).resolve().parents[1] / "configs/legacy.json"
+    config = Path(__file__).resolve().parents[1] / "configs/collection.json"
     (configs / "default.json").write_bytes(config.read_bytes())
     checkpoint = root / "models/notebook/gesture_lstm.pt"
     checkpoint.parent.mkdir(parents=True)
@@ -66,6 +66,13 @@ def prediction_fixture(root):
 
 
 class ValidationPredictionTests(unittest.TestCase):
+    def test_notebook_uses_the_collection_checkpoint_when_no_override_is_set(self):
+        from hand_tracking.config import load_config
+
+        root = Path(__file__).resolve().parents[1]
+        settings = experiments.load_threshold_settings(root)
+        self.assertEqual(settings.config.checkpoint_path, load_config(root / "configs/collection.json").checkpoint_path)
+
     def test_loads_validation_and_runs_one_inference_batch(self):
         with tempfile.TemporaryDirectory() as folder:
             settings, model, batch = prediction_fixture(Path(folder))

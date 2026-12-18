@@ -25,7 +25,9 @@ class EvaluationTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.config_path = self.root / "configs" / "default.json"
         self.config_path.parent.mkdir()
-        self.config_path.write_text(CONFIG.read_text(encoding="utf-8"), encoding="utf-8")
+        values = json.loads(CONFIG.read_text(encoding="utf-8"))
+        values["checkpoint_path"] = "models/gesture_lstm.pt"
+        self.config_path.write_text(json.dumps(values), encoding="utf-8")
         self.config = load_config(self.config_path)
         self.report_path = self.config.output_dir / "evaluation.json"
 

@@ -74,7 +74,7 @@ class IPNProtocolTests(unittest.TestCase):
         })
 
     def test_sampling_preserves_physical_time_and_rejects_long_gaps(self):
-        config = load_config(Path(__file__).resolve().parents[1] / "configs/default.json")
+        config = load_config(Path(__file__).resolve().parents[1] / "configs/collection.json")
         sequence = np.tile(np.arange(50, dtype=np.float32)[:, None], (1, 44))
         sampled = ipn_hands.sample_window(sequence, end_frame=50, config=config)
         self.assertEqual(sampled.shape, (30, 44))
@@ -103,7 +103,7 @@ from hand_tracking.model import GestureLSTM, load_gesture_model
 
 class IPNCheckpointTests(unittest.TestCase):
     def test_legacy_checkpoint_is_rejected_for_new_dataset(self):
-        base = load_config(Path(__file__).resolve().parents[1] / "configs/default.json")
+        base = load_config(Path(__file__).resolve().parents[1] / "configs/collection.json")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "legacy.pt"
             settings = {"feature_dim":44,"hidden_size":64,"num_layers":1,"num_classes":5}
@@ -150,7 +150,7 @@ import tempfile
 
 class IPNArtifactTests(unittest.TestCase):
     def make_manifest(self, root):
-        config = load_config(Path(__file__).resolve().parents[1] / "configs/default.json")
+        config = load_config(Path(__file__).resolve().parents[1] / "configs/collection.json")
         config = replace(config, processed_dir=root)
         manifest = {
             "protocol":ipn_hands.PROTOCOL_VERSION,
