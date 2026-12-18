@@ -131,7 +131,6 @@ Desktop.ini
 /experiments/*
 /outputs/
 /notebooks/**/*.executed.ipynb
-/archives/
 /runs/
 /wandb/
 /mlruns/

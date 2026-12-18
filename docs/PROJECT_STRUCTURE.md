@@ -32,12 +32,13 @@ hand-tracking/
 │   │       ├── len20/
 │   │       ├── len30/
 │   │       └── len40/
-│   └── legacy/
-│       ├── manifest.csv
-│       ├── raw/                           # AVI theo split/nhãn
-│       ├── processed/                     # NPZ theo split/nhãn
-│       ├── sessions/                      # Hợp đồng từng phiên thu
-│       └── removed/                       # Bản lưu có thể khôi phục
+│   ├── legacy/
+│   │   ├── manifest.csv
+│   │   ├── raw/                           # AVI theo split/nhãn
+│   │   ├── processed/                     # NPZ theo split/nhãn
+│   │   ├── sessions/                      # Hợp đồng từng phiên thu
+│   │   └── removed/                       # Bản lưu có thể khôi phục
+│   └── archives/                         # Snapshot, checksum và model đã lưu trữ
 ├── models/
 │   └── checkpoints/
 │       ├── ipn_hands/
@@ -61,17 +62,16 @@ hand-tracking/
 │   ├── 04_ipn_dataset_analysis.ipynb
 │   └── hand_tracking.ipynb
 ├── assets/hand_landmarker/                # Model MediaPipe .task cho webcam
-├── docs/
-│   ├── README.md                          # Mục lục và quy ước lưu tài liệu
-│   ├── PROJECT_STRUCTURE.md
-│   ├── project/                           # Lộ trình, tiến độ, nhật ký và thiết lập
-│   ├── data/                              # Dữ liệu IPN HandS và bộ thu legacy
-│   ├── research/                          # Kế hoạch, thử nghiệm, checkpoint và báo cáo
-│   ├── evaluation/                        # Đánh giá mô hình, webcam và kiểm thử
-│   ├── legacy_notebooks/                  # Thiết kế, quy trình và lời trình bày
-│   ├── media/                             # Hình và tư liệu dẫn trong báo cáo
-│   └── superpowers/plans/                 # Kế hoạch triển khai đã lưu
-└── archives/before-ipn-hands-2026-11-26/   # Snapshot ZIP và danh mục SHA-256
+└── docs/
+    ├── README.md                          # Mục lục và quy ước lưu tài liệu
+    ├── PROJECT_STRUCTURE.md
+    ├── project/                           # Lộ trình, tiến độ, nhật ký và thiết lập
+    ├── data/                              # Dữ liệu IPN HandS và bộ thu legacy
+    ├── research/                          # Kế hoạch, thử nghiệm, checkpoint và báo cáo
+    ├── evaluation/                        # Đánh giá mô hình, webcam và kiểm thử
+    ├── legacy_notebooks/                  # Thiết kế, quy trình và lời trình bày
+    ├── media/                             # Hình và tư liệu dẫn trong báo cáo
+    └── superpowers/plans/                 # Kế hoạch triển khai đã lưu
 ```
 
 Các thư mục dữ liệu và kết quả cục bộ xuất hiện khi có tệp. Launcher tạo `experiments/ipn_hands/realtime/` khi ghi log nghiệm thu đầu tiên.
@@ -94,6 +94,7 @@ Các thư mục dữ liệu và kết quả cục bộ xuất hiện khi có t�
 - `data/ipn_hands_mphands/` → `data/processed/ipn_hands/mediapipe_hands/len30/`.
 - `data/ipn_hands_experiments/mediapipe_hands_len{20,40}/` → `data/processed/ipn_hands/mediapipe_hands/len{20,40}/`.
 - `data/{raw,processed}/<split>/`, `data/sessions/`, `data/removed/` và `data/manifest.csv` → các vị trí tương ứng dưới `data/legacy/`. Sáu tệp `.gitkeep` đi cùng các split.
+- `archives/` → `data/archives/`, gồm snapshot trước IPN HandS và hồ sơ các model launcher đã lưu trữ.
 - `models/gesture_lstm.pt` và `models/notebook/` → `models/checkpoints/legacy/`. Checkpoint và thư mục motion dưới `models/ipn_hands/` → `models/checkpoints/ipn_hands/baseline/` và `models/checkpoints/ipn_hands/motion/`.
 - Báo cáo baseline trực tiếp dưới `outputs/ipn_hands/` → `experiments/ipn_hands/baseline/`. `motion/` và `candidate/` giữ tên dưới `experiments/ipn_hands/`. `outputs/ipn_hands/experiments/` → `experiments/ipn_hands/runs/`.
 - `outputs/evaluation.json` và `outputs/notebook/` → `experiments/legacy/`. Hướng dẫn kết quả hiện nằm trong [hồ sơ thực nghiệm](research/EXPERIMENT_ARTIFACTS.md).
