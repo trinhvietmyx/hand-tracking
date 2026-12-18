@@ -19,7 +19,7 @@ from .dataset import select_samples
 from .features import FEATURE_VERSION
 from .ipn_sources import checksum
 from .metrics import classification_metrics
-from .model import GestureLSTM
+from .model import GestureLSTM, _model_settings
 
 
 class EarlyStopper:
@@ -127,12 +127,7 @@ def train_model(config, *, epochs=30, batch_size=64, seed=42, threads=2,
     val_features = torch.from_numpy(val_x)
     val_targets = torch.from_numpy(val_y)
 
-    model_settings = {
-        "feature_dim": config.feature_dim, "hidden_size": config.hidden_size,
-        "num_layers": config.num_layers, "num_classes": config.num_classes,
-    }
-    if config.relative_wrist:
-        model_settings["relative_wrist"] = True
+    model_settings = _model_settings(config)
     model = GestureLSTM(**model_settings)
     weights = torch.ones(config.num_classes)
     if ipn:

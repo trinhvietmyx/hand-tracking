@@ -28,6 +28,16 @@ class GestureLSTM(nn.Module):
         return self.classifier(sequence[:, -1, :])
 
 
+def _model_settings(config: ProjectConfig) -> dict[str, int | bool]:
+    settings = {
+        "feature_dim": config.feature_dim, "hidden_size": config.hidden_size,
+        "num_layers": config.num_layers, "num_classes": config.num_classes,
+    }
+    if config.relative_wrist:
+        settings["relative_wrist"] = True
+    return settings
+
+
 def load_gesture_model(config: ProjectConfig) -> tuple[GestureLSTM, int]:
     try:
         checkpoint = torch.load(config.checkpoint_path, map_location="cpu", weights_only=True)
@@ -47,14 +57,7 @@ def load_gesture_model(config: ProjectConfig) -> tuple[GestureLSTM, int]:
                 or checkpoint.get("manifest_sha256") != checksum(config.processed_dir / "manifest.json")):
             raise ValueError("Checkpoint does not match the prepared IPN dataset manifest.")
 
-    model_settings = {
-        "feature_dim": config.feature_dim,
-        "hidden_size": config.hidden_size,
-        "num_layers": config.num_layers,
-        "num_classes": config.num_classes,
-    }
-    if config.relative_wrist:
-        model_settings["relative_wrist"] = True
+    model_settings = _model_settings(config)
     expected = {
         "model_settings": model_settings,
         "class_names": list(config.class_names),
