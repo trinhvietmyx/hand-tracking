@@ -647,6 +647,7 @@ def run_e1(plan, base):
         "ground_truth": aligned["validation"],
         "mediapipe_hands": aligned["validation"],
     }
+    expected_ids = []
     for source in sources:
         for representation in plan["representations"]:
             for seed in plan["seeds"]:
@@ -662,19 +663,7 @@ def run_e1(plan, base):
                 _run_cell("E1", plan, base, params, sources,
                           sample_ids_by_split=aligned,
                           evaluation_ids_by_source=evaluation_ids)
-    expected_ids = [
-        _run_id("E1", {
-            "landmark_source": source,
-            "representation": representation,
-            "num_layers": 1,
-            "hidden_size": 64,
-            "sequence_length": base.sequence_length,
-            "seed": seed,
-            "mirror_training": plan["mirror_training"],
-        })
-        for source in sources for representation in plan["representations"]
-        for seed in plan["seeds"]
-    ]
+                expected_ids.append(_run_id("E1", params))
     summary = _select_source_representation(_require_run_ids(root, "E1", expected_ids))
     summary["paired_ids"] = {
         "hash": _data_filter_hash(aligned),
@@ -697,6 +686,7 @@ def run_e2(plan, base):
     evaluation_ids = {"mediapipe_hands": cross_ids}
     if source == "mediapipe_hands":
         evaluation_ids["mediapipe_hands"] = None
+    expected_ids = []
     for depth in plan["depths"]:
         params = {
             "landmark_source": source,
@@ -710,12 +700,7 @@ def run_e2(plan, base):
         targets = [source] if source == "mediapipe_hands" else [source, "mediapipe_hands"]
         _run_cell("E2", plan, base, params, targets,
                   evaluation_ids_by_source=evaluation_ids)
-    expected_ids = [_run_id("E2", {
-        "landmark_source": source, "representation": representation,
-        "num_layers": depth, "hidden_size": 64,
-        "sequence_length": base.sequence_length, "seed": plan["screen_seed"],
-        "mirror_training": plan["mirror_training"],
-    }) for depth in plan["depths"]]
+        expected_ids.append(_run_id("E2", params))
     summary = _select_scalar(_require_run_ids(root, "E2", expected_ids), field="num_layers",
                              target_source="mediapipe_hands")
     summary.update({"landmark_source": source, "representation": representation,
@@ -741,6 +726,7 @@ def run_e3(plan, base):
     transfer_ids = None if source == "mediapipe_hands" else cross_ids
     targets = [source] if source == "mediapipe_hands" else [source, "mediapipe_hands"]
 
+    expected_ids = []
     for hidden in plan["hidden_sizes"]:
         params = {
             "landmark_source": source, "representation": representation,
@@ -750,12 +736,7 @@ def run_e3(plan, base):
         }
         _run_cell("E3H", plan, base, params, targets,
                   evaluation_ids_by_source={source: None, "mediapipe_hands": transfer_ids})
-    expected_ids = [_run_id("E3H", {
-        "landmark_source": source, "representation": representation,
-        "num_layers": depth, "hidden_size": hidden,
-        "sequence_length": base.sequence_length, "seed": screen_seed,
-        "mirror_training": plan["mirror_training"],
-    }) for hidden in plan["hidden_sizes"]]
+        expected_ids.append(_run_id("E3H", params))
     hidden_summary = _select_scalar(_require_run_ids(root, "E3H", expected_ids), field="hidden_size",
                                     target_source="mediapipe_hands")
     hidden_summary.update({"landmark_source": source, "representation": representation,
@@ -783,7 +764,8 @@ def run_e3(plan, base):
         "clip_ids": aligned_lengths,
         "cross_source_validation_ids": cross_validation_ids,
     })
-    for length, config in zip(plan["sequence_lengths"], length_configs, strict=True):
+    expected_ids = []
+    for length, _ in zip(plan["sequence_lengths"], length_configs, strict=True):
         params = {
             "landmark_source": source, "representation": representation,
             "num_layers": depth, "hidden_size": hidden,
@@ -794,12 +776,7 @@ def run_e3(plan, base):
                   if source != "mediapipe_hands" else [source],
                   sample_ids_by_split=aligned_lengths,
                   evaluation_ids_by_source=evaluation_ids_by_source)
-    expected_ids = [_run_id("E3T", {
-        "landmark_source": source, "representation": representation,
-        "num_layers": depth, "hidden_size": hidden,
-        "sequence_length": length, "seed": screen_seed,
-        "mirror_training": plan["mirror_training"],
-    }) for length in plan["sequence_lengths"]]
+        expected_ids.append(_run_id("E3T", params))
     length_records = _revalidate_sequence_runs(
         root, plan, base, source, evaluation_ids_by_source, expected_ids
     )
@@ -839,6 +816,7 @@ def run_e4(plan, base):
     roles_by_model = {}
     for label, layers, size in (("candidate", depth, hidden), ("baseline_l1_h64", 1, 64)):
         roles_by_model.setdefault((layers, size), []).append(label)
+    expected_ids = []
     for (layers, size), roles in sorted(roles_by_model.items()):
         for seed in plan["seeds"]:
             params = {
@@ -851,15 +829,7 @@ def run_e4(plan, base):
             targets = [source] if source == "mediapipe_hands" else [source, "mediapipe_hands"]
             _run_cell("E4", plan, base, params, targets,
                       evaluation_ids_by_source=evaluation_ids)
-    expected_ids = [
-        _run_id("E4", {
-            "landmark_source": source, "representation": representation,
-            "num_layers": layers, "hidden_size": size,
-            "sequence_length": length, "seed": seed,
-            "mirror_training": plan["mirror_training"],
-        })
-        for layers, size in roles_by_model for seed in plan["seeds"]
-    ]
+            expected_ids.append(_run_id("E4", params))
     records = _require_run_ids(root, "E4", expected_ids)
     summary = _select_confirmation(records, seeds=plan["seeds"])
     _write_json(root / "seed_confirmation_summary.json", {
