@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from hashlib import file_digest, sha256
+from hashlib import sha256
 from importlib import metadata
 import json
 import math
@@ -18,6 +18,7 @@ import torch
 
 from .config import ProjectConfig, load_config
 from .dataset import load_split
+from .ipn_sources import checksum as _checksum
 from .labels import CLASS_NAMES
 from .model import load_gesture_model
 
@@ -137,8 +138,7 @@ def load_threshold_settings(project_root: Path) -> ThresholdSettings:
 
 def _file_hash(path: Path, description: str) -> str:
     try:
-        with path.open("rb") as file:
-            return file_digest(file, "sha256").hexdigest()
+        return _checksum(path)
     except OSError as error:
         raise ValueError(f"Không đọc được {description}: {path}. Kiểm tra lại tài nguyên.") from error
 

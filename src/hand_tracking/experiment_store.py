@@ -3,7 +3,6 @@
 import csv
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from hashlib import file_digest
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,6 +10,7 @@ from uuid import uuid4
 
 from .experiments import ThresholdComparison, ThresholdSweep, ValidationPredictions
 from .features import FEATURE_VERSION
+from .ipn_sources import checksum as _checksum
 from .labels import CLASS_NAMES
 
 
@@ -33,11 +33,6 @@ class SavedExperiment:
 def _write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
                     encoding="utf-8")
-
-
-def _checksum(path: Path) -> str:
-    with path.open("rb") as file:
-        return file_digest(file, "sha256").hexdigest()
 
 
 def save_experiment(*, runs_dir: Path, batch: ValidationPredictions,

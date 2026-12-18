@@ -1,7 +1,6 @@
 """Camera, landmark and feature preview with optional gesture prediction."""
 
 from contextlib import nullcontext
-import hashlib
 from importlib import metadata as package_metadata
 from pathlib import Path
 import platform
@@ -81,11 +80,9 @@ def poll_key(window: str) -> int:
 def _runtime_log_metadata(config: ProjectConfig, path: Path) -> dict:
     checkpoint_hash = None
     if config.checkpoint_path.is_file():
-        digest = hashlib.sha256()
-        with config.checkpoint_path.open("rb") as checkpoint:
-            for block in iter(lambda: checkpoint.read(1024 * 1024), b""):
-                digest.update(block)
-        checkpoint_hash = digest.hexdigest()
+        from .ipn_sources import checksum
+
+        checkpoint_hash = checksum(config.checkpoint_path)
     package_versions = {}
     for package in ("opencv-contrib-python", "mediapipe", "torch"):
         try:
