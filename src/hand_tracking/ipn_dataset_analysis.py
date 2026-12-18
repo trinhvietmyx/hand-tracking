@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 import numpy as np
 
+from .features import _HAND_CONNECTIONS as _HAND_CONNECTIONS
 from .ipn_hands import action_label, subject_id
 from .ipn_sources import SOURCES, checksum
 
@@ -21,11 +22,6 @@ EXPECTED_CODES = (
 IMAGE_WIDTH = 640
 IMAGE_HEIGHT = 480
 MPHANDS_SHA256 = "e511bb2b902207b82a296190daadc30a057f3abc16f628579542d2b1274ce598"
-_HAND_CONNECTIONS = (
-    (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
-    (5, 9), (9, 10), (10, 11), (11, 12), (9, 13), (13, 14), (14, 15),
-    (15, 16), (13, 17), (0, 17), (17, 18), (18, 19), (19, 20),
-)
 
 
 def parse_segments(text: str, *, frame_count: int) -> list[tuple[int, int, int]]:

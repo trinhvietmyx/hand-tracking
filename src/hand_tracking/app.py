@@ -22,19 +22,11 @@ from .features import (
     vertical_throw_flick, wrist_is_stationary,
     throw_motion_support, wrist_moving_right, wrist_up_motion, zoom_aperture_gesture, zoom_finger_motion, zoom_fingers_still,
 )
+from .features import _HAND_CONNECTIONS as HAND_CONNECTIONS
 from .finger_volume import FingerVolumeStream
 from .labels import Gesture, ZOOM_GESTURES
 from .landmarks import HandTracker
 from .runtime_evaluation import RuntimeEventLog
-
-
-HAND_CONNECTIONS = (
-    (0, 1), (1, 2), (2, 3), (3, 4),
-    (0, 5), (5, 6), (6, 7), (7, 8),
-    (5, 9), (9, 10), (10, 11), (11, 12),
-    (9, 13), (13, 14), (14, 15), (15, 16),
-    (13, 17), (0, 17), (17, 18), (18, 19), (19, 20),
-)
 
 
 def draw_preview(image, observation, state, buffer_size, config, fps,
