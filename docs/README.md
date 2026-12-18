@@ -26,6 +26,13 @@ Tài liệu Markdown mới của dự án được lưu trong `docs/`, theo nhó
 - [Thử webcam IPN 5 lớp trong 40 lượt](evaluation/IPN5_WEBCAM_PILOT.md) · [CSV ghi kết quả](evaluation/ipn5_webcam_pilot_trials.csv)
 - [Báo cáo kiểm thử IPN](evaluation/TEST_REPORT.md) · [Xác minh camera và landmark ngày 30/10/2026](evaluation/VERIFICATION-2026-10-30.md)
 
+## Notebook
+
+1. [Tổng quan Hand-Tracking](../notebooks/hand_tracking.ipynb) trình bày luồng trích đặc trưng, LSTM và `GestureGate` qua dữ liệu tự thu.
+2. [Phân tích dữ liệu IPN HandS](../notebooks/04_ipn_dataset_analysis.ipynb) đối chiếu landmark GT và MPHands, phân tích nhãn và chất lượng dữ liệu.
+3. [Kết quả thực nghiệm IPN HandS](../notebooks/03_ipn_hands.ipynb) đọc manifest, các tập dữ liệu và kết quả đánh giá đã lưu.
+4. [Thực nghiệm ngưỡng trên dữ liệu tự thu](../notebooks/02_thi_nghiem_nguong.ipynb) minh họa ảnh hưởng của confidence threshold trên tập validation legacy.
+
 ## Tư liệu và kế hoạch đã lưu
 
 - [Tài liệu notebook legacy](legacy_notebooks/) · [Tư liệu minh họa](media/README.md) · [Kế hoạch triển khai theo đợt](superpowers/plans/)

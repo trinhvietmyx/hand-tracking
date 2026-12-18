@@ -170,7 +170,7 @@ Chọn đường dẫn JSON mới cho mỗi lần phát lại mô hình chính.
 ```
 
 - **Dự án.** [Mục lục tài liệu](docs/README.md) · [Cấu trúc mã nguồn và dữ liệu](docs/PROJECT_STRUCTURE.md)
-- **Notebook.** [Thí nghiệm IPN HandS](notebooks/03_ipn_hands.ipynb) · [Phân tích dữ liệu](notebooks/04_ipn_dataset_analysis.ipynb) · [Notebook legacy](notebooks/hand_tracking.ipynb)
+- **Notebook.** [Mục đích và thứ tự đọc notebook](docs/README.md#notebook)
 - **Báo cáo.** [Báo cáo nghiên cứu](docs/research/FINAL_RESEARCH_REPORT.md) · [Báo cáo kiểm thử](docs/evaluation/TEST_REPORT.md)
 
 ## Nguồn dữ liệu và trích dẫn
