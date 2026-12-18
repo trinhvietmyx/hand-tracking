@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import redirect_stdout
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import math

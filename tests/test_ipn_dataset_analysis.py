@@ -1,7 +1,5 @@
 import unittest
 
-import numpy as np
-
 from hand_tracking.ipn_dataset_analysis import (
     application_mapping,
     compare_frame,
