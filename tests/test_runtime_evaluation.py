@@ -75,6 +75,20 @@ def _wrist_sequence(travel: float) -> np.ndarray:
     return sequence
 
 
+def _mock_preview_resources(timestamps, landmark_value, next_sequence):
+    timestamps = iter(timestamps)
+    image = np.zeros((480, 640, 3), dtype=np.uint8)
+
+    def detect_hand(*_):
+        points = np.full((21, 2), landmark_value, dtype=np.float32)
+        return SimpleNamespace(reason=None, landmarks_xy=points)
+
+    camera = nullcontext(SimpleNamespace(read=lambda: CameraFrame(next(timestamps), image.copy())))
+    tracker = nullcontext(SimpleNamespace(detect=detect_hand))
+    buffer = SimpleNamespace(size=20, push=lambda *_: next_sequence(), reset=lambda: None)
+    return camera, tracker, buffer
+
+
 class RuntimePreviewEvaluationTests(unittest.TestCase):
     def test_finger_volume_stream_confirms_before_the_normal_startup_window(self):
         config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
@@ -203,49 +217,16 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
     def test_control_off_logs_confirmed_gesture_as_dry_run_without_sending_action(self):
         config = load_config(STREAM_CONFIG)
         config = replace(config, stable_ms=1, min_predictions=1)
-        image = np.zeros((480, 640, 3), dtype=np.uint8)
-
-        class FakeCamera:
-            def __init__(self):
-                self.timestamps = iter((1000, 1100, 1200))
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-            def read(self):
-                return CameraFrame(next(self.timestamps), image.copy())
-
-        class FakeTracker:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-            def detect(self, frame, timestamp_ms):
-                return SimpleNamespace(reason=None, landmarks_xy=np.zeros((21, 2), dtype=np.float32))
-
-        class ImmediateBuffer:
-            size = 20
-
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def push(self, timestamp_ms, vector):
-                return _wrist_sequence(0.06)
-
-            def reset(self):
-                pass
+        camera, tracker, buffer = _mock_preview_resources(
+            (1000, 1100, 1200), 0.0, lambda: _wrist_sequence(0.06),
+        )
 
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "runtime.jsonl"
             with (
-                patch("hand_tracking.app.Camera", return_value=FakeCamera()),
-                patch("hand_tracking.app.HandTracker", return_value=FakeTracker()),
-                patch("hand_tracking.app.SequenceBuffer", ImmediateBuffer),
+                patch("hand_tracking.app.Camera", return_value=camera),
+                patch("hand_tracking.app.HandTracker", return_value=tracker),
+                patch("hand_tracking.app.SequenceBuffer", return_value=buffer),
                 patch("hand_tracking.model.load_gesture_model", return_value=(object(), {})),
                 patch("hand_tracking.model.predict_gesture", return_value=(Gesture.SWIPE_LEFT, 0.99)),
                 patch("hand_tracking.control.send_gesture_action") as send_action,
@@ -279,42 +260,10 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
     ):
         if config is None:
             config = self._plain_model_config()
-        image = np.zeros((480, 640, 3), dtype=np.uint8)
-
-        class FakeCamera:
-            def __init__(self):
-                self.timestamps = iter((1000, 1100, 1200, 1300))
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-            def read(self):
-                return CameraFrame(next(self.timestamps), image.copy())
-
-        class FakeTracker:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-            def detect(self, frame, timestamp_ms):
-                return SimpleNamespace(reason=None, landmarks_xy=np.ones((21, 2), dtype=np.float32))
-
-        class ImmediateBuffer:
-            size = 20
-
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def push(self, timestamp_ms, vector):
-                return sequence if sequence is not None else _wrist_sequence(wrist_travel)
-
-            def reset(self):
-                pass
+        camera, tracker, buffer = _mock_preview_resources(
+            (1000, 1100, 1200, 1300), 1.0,
+            lambda: sequence if sequence is not None else _wrist_sequence(wrist_travel),
+        )
 
         class FakeHotkeys:
             def __init__(self, handlers):
@@ -341,9 +290,9 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
                     "pynput.keyboard": fake_keyboard,
                     "pyautogui": fake_pyautogui,
                 }),
-                patch("hand_tracking.app.Camera", return_value=FakeCamera()),
-                patch("hand_tracking.app.HandTracker", return_value=FakeTracker()),
-                patch("hand_tracking.app.SequenceBuffer", ImmediateBuffer),
+                patch("hand_tracking.app.Camera", return_value=camera),
+                patch("hand_tracking.app.HandTracker", return_value=tracker),
+                patch("hand_tracking.app.SequenceBuffer", return_value=buffer),
                 patch("hand_tracking.app.extract_features", return_value=np.zeros(44, dtype=np.float32)),
                 patch("hand_tracking.app.draw_preview") as draw_preview,
                 patch("hand_tracking.app.poll_key", return_value=0),
