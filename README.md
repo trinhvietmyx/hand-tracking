@@ -69,10 +69,10 @@ $modelUrl = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/han
 New-Item -ItemType Directory -Path $modelDir -Force | Out-Null
 Invoke-WebRequest -Uri $modelUrl -OutFile (Join-Path $modelDir 'hand_landmarker.task')
 
-.\run.bat --config configs/ipn_hands_candidate.json preview
+.\run.bat --config configs/ipn_hands_stream7.json preview
 ```
 
-Đưa một bàn tay vào khung hình để xem các điểm mốc và bộ đệm 20 khung hình theo cấu hình IPN. `preview` chỉ cần mô hình MediaPipe vừa tải. Nhấn <kbd>Q</kbd>, <kbd>Esc</kbd> hoặc đóng cửa sổ để thoát. [Nguồn và SHA-256 của mô hình](docs/project/HAND_LANDMARKER.md)
+Đưa một bàn tay vào khung hình để xem các điểm mốc. `preview` chỉ cần mô hình MediaPipe vừa tải. Nhấn <kbd>Q</kbd>, <kbd>Esc</kbd> hoặc đóng cửa sổ để thoát. [Nguồn và SHA-256 của mô hình](docs/project/HAND_LANDMARKER.md)
 
 <a name="su-dung"></a>
 
@@ -80,9 +80,11 @@ Invoke-WebRequest -Uri $modelUrl -OutFile (Join-Path $modelDir 'hand_landmarker.
 
 Chạy `run.bat` để mở menu. Chế độ nhận diện cần checkpoint LSTM đúng với cấu hình. Dữ liệu, checkpoint và log của từng phiên được lưu cục bộ. [Vị trí checkpoint](docs/research/CHECKPOINTS.md)
 
-- **1 · Chạy nhận diện IPN.** Dùng bản xác nhận nhanh 7 lớp cho bốn hướng Throw, hai cử chỉ Zoom và nền. Ghi log JSONL và khởi động ở Control OFF. [So sánh validation](docs/research/CHECKPOINTS.md#ứng-viên-xác-nhận-nhanh-7-lớp)
+- **1 · Nhận diện cử chỉ.** Dùng mô hình IPN HandS 7 lớp cho bốn hướng Throw, hai cử chỉ âm lượng và nền. Ghi log JSONL và khởi động ở Control OFF. [Thông tin mô hình](docs/research/CHECKPOINTS.md#ứng-viên-xác-nhận-nhanh-7-lớp)
 - **2 · Xem trước camera.** Hiển thị camera và điểm mốc bàn tay.
-- **3 · Tùy chọn nâng cao.** Chạy mô hình huấn luyện theo luồng liên tục, nghiệm thu IPN 5 lớp, chạy bản đối chứng 7 lớp, mở demo legacy hoặc chạy kiểm thử. [Hướng dẫn thử webcam](docs/evaluation/IPN7_WEBCAM_PILOT.md)
+- **3 · Chạy kiểm thử tự động.**
+
+Các cấu hình đối chứng dùng dòng lệnh để tái lập kết quả nghiên cứu. [Hướng dẫn thử webcam](docs/evaluation/IPN7_WEBCAM_PILOT.md)
 
 Mở ngón (`ZIN – Zoom in`) để **tăng âm lượng hệ thống**. Chụm ngón (`ZOT – Zoom out`) để **giảm âm lượng hệ thống**. Mỗi lượt xác nhận gửi một phím âm lượng.
 
@@ -103,7 +105,7 @@ $ipnConfig = "configs/ipn_hands_stream7.json"
 <summary>Ghi log JSONL cho một phiên thử IPN</summary>
 
 ```powershell
-$ipnConfig = "configs/ipn_hands_candidate.json"
+$ipnConfig = "configs/ipn_hands_stream7.json"
 $logPath = "experiments/ipn_hands/realtime/p01_session01.jsonl"
 .\run.bat --config $ipnConfig run --evaluation-log $logPath
 ```

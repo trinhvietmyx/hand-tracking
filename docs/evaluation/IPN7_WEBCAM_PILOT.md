@@ -4,8 +4,19 @@ Phiên thử sơ bộ gồm **60 lượt**, chia đều cho bốn hướng Throw
 
 ## Thu phiên thử
 
-1. Mở [run.bat](../../run.bat), chọn **1** cho bản xác nhận nhanh. Trong **3 · Tùy chọn nâng cao**, chọn **1** cho mô hình luồng liên tục hoặc **3** cho bản đối chứng 7 lớp. Giữ **Control OFF** trong toàn bộ phiên. Đợi cửa sổ camera hiện, đưa một tay vào khung hình rồi mở PowerShell thứ hai từ thư mục dự án.
-2. Dán đường dẫn log mà menu in ra vào biến `$log`. Chạy các lệnh sau để tự đánh dấu và lưu CSV riêng trên ổ D.
+Mở [run.bat](../../run.bat) và chọn **1** để chạy mô hình chính. Khi thử bản đối chứng, chạy từ PowerShell ở thư mục dự án. Đổi `$config` thành `configs/ipn_hands_continuous7.json` để thử bản huấn luyện theo luồng liên tục.
+
+```powershell
+$config = 'configs/ipn_hands_zoom7.json'
+$root = 'D:\DataApp\DevCache\hand-tracking\webcam-ipn7'
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+$log = Join-Path $root ('ipn7_{0}.jsonl' -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'))
+Write-Host $log
+.\run.bat --config $config run --evaluation-log $log
+```
+
+1. Giữ **Control OFF** trong toàn bộ phiên. Đợi cửa sổ camera hiện, đưa một tay vào khung hình rồi mở PowerShell thứ hai từ thư mục dự án.
+2. Dán đường dẫn log của phiên vào biến `$log`. Chạy các lệnh sau để tự đánh dấu và lưu CSV riêng trên ổ D.
 
 ```powershell
 $log = 'D:\duong-dan\ipn_stream7_123_456.jsonl'

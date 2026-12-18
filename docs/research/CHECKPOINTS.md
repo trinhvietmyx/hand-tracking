@@ -1,6 +1,6 @@
 # Checkpoint
 
-- `models/checkpoints/legacy/gesture_lstm.pt` phục vụ bản demo mặc định. `models/checkpoints/legacy/notebook/gesture_lstm.pt` dùng trong notebook legacy.
+- `models/checkpoints/legacy/gesture_lstm.pt` dùng cho demo legacy. `models/checkpoints/legacy/notebook/gesture_lstm.pt` dùng trong notebook legacy.
 - `models/checkpoints/ipn_hands/baseline/gesture_lstm.pt` lưu baseline GT. `models/checkpoints/ipn_hands/motion/gesture_lstm.pt` lưu biến thể cổ tay tương đối và phản chiếu train.
 - Checkpoint của mỗi lượt E1–E4 nằm cạnh lịch sử và metadata lượt đó trong `experiments/ipn_hands/runs/`. Cấu hình ứng viên trỏ trực tiếp đến checkpoint E4 đã khóa.
 
@@ -8,7 +8,7 @@ Mỗi checkpoint chứa cấu hình mô hình và hợp đồng đặc trưng. C
 
 ## IPN HandS 7 lớp
 
-Cấu hình [ipn_hands_zoom7.json](../../configs/ipn_hands_zoom7.json) dùng LSTM một tầng, 32 đơn vị ẩn và 20 khung hình. Nó tách `ZIN` và `ZOT` khỏi nền, giữ mã và lệnh của bốn hướng Throw. Mục **Nâng cao → 3** chạy checkpoint thử nghiệm này và ghi JSONL. Khi bật điều khiển, `ZIN` gửi phím tăng âm lượng hệ thống và `ZOT` gửi phím giảm âm lượng hệ thống. Bộ lọc Zoom kiểm tra thay đổi khoảng cách ngón cái tới đầu ngón trỏ và ngón giữa, nên động tác vẫn có thể xác nhận khi cổ tay đứng yên. [Nhãn nguồn IPN HandS](https://github.com/GibranBenitez/IPN-hand/blob/master/README_HandS.md#temporal-annotations)
+Cấu hình đối chứng [ipn_hands_zoom7.json](../../configs/ipn_hands_zoom7.json) dùng LSTM một tầng, 32 đơn vị ẩn và 20 khung hình. Nó tách `ZIN` và `ZOT` khỏi nền, giữ mã và lệnh của bốn hướng Throw. Khi bật điều khiển, `ZIN` gửi phím tăng âm lượng hệ thống và `ZOT` gửi phím giảm âm lượng hệ thống. Bộ lọc Zoom kiểm tra thay đổi khoảng cách ngón cái tới đầu ngón trỏ và ngón giữa, nên động tác vẫn có thể xác nhận khi cổ tay đứng yên. [Nhãn nguồn IPN HandS](https://github.com/GibranBenitez/IPN-hand/blob/master/README_HandS.md#temporal-annotations) · [Chạy bản đối chứng và ghi log](../evaluation/IPN7_WEBCAM_PILOT.md#thu-phiên-thử)
 
 Các tệp sinh ra nằm dưới `D:/DataApp/DevCache/hand-tracking/ipn-hands-zoom7/`. Bộ dữ liệu có 9.099 mẫu train, 1.756 validation và 4.571 test. Train có 103 mẫu Zoom in và 91 mẫu Zoom out trước phản chiếu. Checkpoint ở `candidate/model.pt`, kèm `selection.json`, `training_history.json` và `validation.json`. Macro-F1 validation của seed 42, 123 và 2026 lần lượt là **0,6800**, **0,5818** và **0,5146**. Seed 42, epoch 22 được chọn. Các lượt huấn luyện giữ nguyên chia người và không chấm tập test.
 
@@ -134,7 +134,7 @@ Bản thử trước dùng một dự đoán LSTM cùng chiều từ **0,97** đ
 
 ## Huấn luyện theo luồng IPN HandS
 
-Mục **Nâng cao → 1** chạy [ipn_hands_continuous7.json](../../configs/ipn_hands_continuous7.json). Sáu cử chỉ điều khiển dùng nhãn nguồn `TLT`, `TRT`, `TUP`, `TDN`, `ZIN`, `ZOT`. `NOG` và các động tác ngoài phạm vi được gộp vào cùng một lớp nền. Nhãn của mỗi cửa sổ train lấy từ đoạn chú thích tại thời điểm quan sát cuối cửa sổ.
+Bản huấn luyện theo luồng liên tục dùng [ipn_hands_continuous7.json](../../configs/ipn_hands_continuous7.json). Sáu cử chỉ điều khiển dùng nhãn nguồn `TLT`, `TRT`, `TUP`, `TDN`, `ZIN`, `ZOT`. `NOG` và các động tác ngoài phạm vi được gộp vào cùng một lớp nền. Nhãn của mỗi cửa sổ train lấy từ đoạn chú thích tại thời điểm quan sát cuối cửa sổ.
 
 Bản huấn luyện này tạo cửa sổ từ chuỗi video đang chạy bằng cùng bộ đệm và quy tắc mất dấu ngắn như replay. Tập train có **12.171 cửa sổ**, trong đó **69** cửa sổ có ngữ cảnh chứa hai hoặc nhiều lớp điều khiển khác nhau và **737** cửa sổ nền còn chứa chuyển động của cử chỉ trước đó. Cách chia người và các tệp cửa sổ validation/test giống bản xác nhận nhanh. Replay trên video validation báo thêm số cặp cử chỉ khác loại liền nhau được nhận đúng cả hai theo thứ tự.
 
@@ -159,4 +159,4 @@ $ipn = 'configs/ipn_hands_continuous7.json'
 .\.venv\Scripts\python.exe scripts/train_ipn_zoom.py --config $ipn --threads 2
 ```
 
-Khi so sánh webcam, dùng **Nâng cao → 1** và **1** ở menu chính với cùng động tác và điều kiện ghi hình. [Cách thử hai cử chỉ nối tiếp](../evaluation/IPN7_WEBCAM_PILOT.md#thử-hai-cử-chỉ-nối-tiếp)
+Khi so sánh webcam, chạy bản luồng liên tục bằng dòng lệnh và mô hình chính bằng mục **1**. Giữ cùng động tác và điều kiện ghi hình. [Cách thu phiên thử](../evaluation/IPN7_WEBCAM_PILOT.md#thu-phiên-thử)

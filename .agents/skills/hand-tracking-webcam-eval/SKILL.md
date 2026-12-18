@@ -9,13 +9,13 @@ Chạy lệnh từ thư mục gốc repo. Dùng [quy trình thử webcam IPN 7 l
 
 ## Chọn cấu hình và dữ liệu
 
-- Dùng cấu hình người dùng chỉ định. Nếu cần chọn cặp mặc định, dùng `configs/ipn_hands_stream7.json` (menu chính **1**) và `configs/ipn_hands_zoom7.json` (Nâng cao **3**, bản đối chứng). `configs/ipn_hands_continuous7.json` ở Nâng cao **1** là cấu hình luồng liên tục.
+- Dùng cấu hình người dùng chỉ định. Cặp mặc định gồm `configs/ipn_hands_stream7.json` (mục **1**) và bản đối chứng `configs/ipn_hands_zoom7.json`. Khi thử bản huấn luyện theo luồng liên tục, chọn `configs/ipn_hands_continuous7.json`.
 - Nếu đã có báo cáo JSON của `score`, dùng báo cáo đó. Nếu có JSONL và CSV, chấm từng cặp cùng `session_id`. Đối chiếu cấu hình theo thông tin lúc chạy hoặc nhật ký phiên và đối chiếu `checkpoint_sha256` khi có. Tên log tự đặt và hash checkpoint riêng lẻ có thể chưa đủ để xác định cấu hình. Ghi rõ phiên nào chưa xác định được cấu hình trước khi so sánh theo nhóm.
 - Nếu cần thu mới, mỗi cấu hình có phiên riêng. Giữ cùng người thử, camera, góc, khoảng cách, ánh sáng, tay thuận và cách thực hiện. Ghi lại thứ tự chạy và mọi khác biệt. Phiên chuẩn dùng 10 lượt cho mỗi cử chỉ Throw trái/phải/lên/xuống và hai cử chỉ Zoom, cùng 5 phút nền. Nếu rút ngắn, dùng cùng số lượt và thời lượng nền cho các cấu hình, rồi ghi rõ đây là phiên rút gọn.
 
 ## Thu phiên mới và chấm điểm
 
-1. Kiểm tra cấu hình và các tệp mô hình bằng `.\run.bat --config $config check`. Chọn mục tương ứng trong `run.bat` và lấy đường dẫn JSONL in ra. Với cấu hình chỉ định qua CLI, đặt `$log` thành đường dẫn JSONL mới dưới `D:\DataApp\DevCache\hand-tracking\webcam-ipn7` và chạy `.\run.bat --config $config run --evaluation-log $log`. Giữ **Control OFF** suốt phiên.
+1. Kiểm tra cấu hình và các tệp mô hình bằng `.\run.bat --config $config check`. Với mô hình chính, chọn mục **1** trong `run.bat` và lấy đường dẫn JSONL in ra. Với cấu hình chỉ định qua dòng lệnh, đặt `$log` thành đường dẫn JSONL mới dưới `D:\DataApp\DevCache\hand-tracking\webcam-ipn7` và chạy `.\run.bat --config $config run --evaluation-log $log`. Giữ **Control OFF** suốt phiên.
 2. Khi cửa sổ camera đã có khung hình, đặt `$log` trong PowerShell thứ hai trên cùng máy thành đường dẫn log đang ghi. Tạo CSV và báo cáo riêng theo phiên. Người thử làm động tác và bấm Enter tại hai mốc của từng lượt theo hướng dẫn của `mark`.
 
    ```powershell
