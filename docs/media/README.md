@@ -17,7 +17,6 @@ Mỗi khung vẽ 21 điểm xy của tay hoạt động và quỹ đạo cổ ta
 
 - `banner.png`: minh họa khái niệm được tạo bằng công cụ **imagegen** tích hợp, không phải ảnh chụp ứng dụng hoặc mô hình giải phẫu để đo đạc. Banner không biểu diễn độ chính xác, FPS hoặc kết quả thực nghiệm.
 - `badges/*.svg`: đồ họa vector tĩnh cho các công nghệ có trong `pyproject.toml`. Python 3.11–3.12 là khoảng phiên bản khai báo; môi trường kiểm tra là Python 3.11/Windows.
-- Badge **60 passed** ghi nhận lượt kiểm thử cục bộ ngày 16/11/2026. Repository chưa có workflow CI, nên badge này không phải trạng thái CI.
 
 ## Tư liệu demo legacy
 

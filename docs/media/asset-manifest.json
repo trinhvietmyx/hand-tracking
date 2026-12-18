@@ -34,11 +34,6 @@
       "sha256": "bf69994c427240c459285349f534bc15122884e1d4467b5abff31733559081ea"
     },
     {
-      "file": "badges/tests.svg",
-      "bytes": 463,
-      "sha256": "6d19d9d2b7a717ed6be1c6a75b16f390c8280307294a4702b4f36c28bc5933f8"
-    },
-    {
       "file": "banner.png",
       "bytes": 1453826,
       "sha256": "aef853fbff3c02d119b762a5062cfc10a2b5797a1bb4643018d636ba541b9a3c",
