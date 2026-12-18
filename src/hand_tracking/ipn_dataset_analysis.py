@@ -12,6 +12,7 @@ import numpy as np
 
 from .features import _HAND_CONNECTIONS as _HAND_CONNECTIONS
 from .ipn_hands import _IPN_CLASS_CODES as EXPECTED_CODES, action_label, subject_id
+from .ipn_hands import _parse_timeline, _select_hand
 from .ipn_sources import SOURCES, _MPHANDS_SHA256 as MPHANDS_SHA256, checksum
 
 
@@ -23,22 +24,7 @@ def parse_segments(text: str, *, frame_count: int) -> list[tuple[int, int, int]]
     """Parse contiguous, 1-based inclusive segments covering a whole video."""
     if type(frame_count) is not int or frame_count < 1:
         raise ValueError("frame_count must be a positive integer.")
-    segments = []
-    next_frame = 1
-    for line_number, line in enumerate(text.splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            class_id, start, end = (int(value.strip()) for value in line.split(","))
-        except (ValueError, TypeError) as error:
-            raise ValueError(f"Malformed timeline row {line_number}.") from error
-        if class_id not in range(len(EXPECTED_CODES)) or start != next_frame or end < start:
-            raise ValueError(f"Timeline is not contiguous at row {line_number}.")
-        segments.append((class_id, start, end))
-        next_frame = end + 1
-    if not segments or next_frame != frame_count + 1:
-        raise ValueError("Timeline must be contiguous and cover every frame.")
-    return segments
+    return _parse_timeline(text, frame_count=frame_count, class_count=len(EXPECTED_CODES))
 
 
 def application_mapping(*, mirror: bool) -> dict[int, str]:
@@ -59,24 +45,7 @@ def coverage_given_gt_percent(*, gt_active_frames: int, matched_frames: int) -> 
 
 def select_hand(frame: dict, handedness: str) -> tuple[np.ndarray | None, str]:
     """Select exactly one finite 21-point hand with the requested handedness."""
-    if not isinstance(frame, dict) or not isinstance(frame.get("hand_landmarks"), list):
-        return None, "invalid"
-    matches = [hand for hand in frame["hand_landmarks"]
-               if isinstance(hand, dict) and hand.get("handedness") == handedness]
-    if not matches:
-        return None, "missing"
-    if len(matches) != 1:
-        return None, "ambiguous"
-    landmarks = matches[0].get("landmarks")
-    if not isinstance(landmarks, dict):
-        return None, "invalid"
-    try:
-        points = np.asarray([landmarks[str(index)][:2] for index in range(21)], dtype=np.float64)
-    except (KeyError, TypeError, ValueError, IndexError):
-        return None, "invalid"
-    if points.shape != (21, 2) or not np.isfinite(points).all():
-        return None, "invalid"
-    return points, "ok"
+    return _select_hand(frame, handedness)
 
 
 def compare_frame(

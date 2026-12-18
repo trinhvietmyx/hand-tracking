@@ -103,21 +103,30 @@ def landmark_member(landmark_source: str, video: str) -> tuple[str, str]:
     return archive_name, f"{directory}/{video}.json"
 
 
-def frame_features(frame: dict, handedness: str, *, mirror: bool):
+def _select_hand(frame: dict, handedness: str) -> tuple[np.ndarray | None, str]:
     if not isinstance(frame, dict) or not isinstance(frame.get("hand_landmarks"), list):
-        return None
-    hands = [hand for hand in frame["hand_landmarks"]
-             if isinstance(hand, dict) and hand.get("handedness") == handedness]
-    if len(hands) != 1:
-        return None
-    landmarks = hands[0].get("landmarks")
+        return None, "invalid"
+    matches = [hand for hand in frame["hand_landmarks"]
+               if isinstance(hand, dict) and hand.get("handedness") == handedness]
+    if not matches:
+        return None, "missing"
+    if len(matches) != 1:
+        return None, "ambiguous"
+    landmarks = matches[0].get("landmarks")
     if not isinstance(landmarks, dict):
-        return None
+        return None, "invalid"
     try:
-        points = np.asarray([landmarks[str(i)][:2] for i in range(21)], dtype=np.float64)
+        points = np.asarray([landmarks[str(index)][:2] for index in range(21)], dtype=np.float64)
     except (KeyError, TypeError, ValueError, IndexError):
-        return None
+        return None, "invalid"
     if points.shape != (21, 2) or not np.isfinite(points).all():
+        return None, "invalid"
+    return points, "ok"
+
+
+def frame_features(frame: dict, handedness: str, *, mirror: bool):
+    points, _ = _select_hand(frame, handedness)
+    if points is None:
         return None
     if mirror:
         points[:, 0] = 1.0 - points[:, 0]
@@ -148,21 +157,37 @@ def sample_window(features: np.ndarray, *, end_frame: int, config):
     ]).astype(np.float32)
 
 
-def _segments(archive, video, frame_count):
-    lines = archive.read(f"temporal_annotations/{video}.txt").decode("utf-8-sig").splitlines()
+def _parse_timeline(text: str, *, frame_count: int, class_count: int,
+                    video: str | None = None) -> list[tuple[int, int, int]]:
     segments = []
     next_frame = 1
-    for line in lines:
+    for line_number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
-        source, start, end = (int(value.strip()) for value in line.split(","))
-        if source not in range(15) or start != next_frame or end < start:
+        try:
+            source, start, end = (int(value.strip()) for value in line.split(","))
+        except (ValueError, TypeError) as error:
+            if video is not None:
+                raise
+            raise ValueError(f"Malformed timeline row {line_number}.") from error
+        if source not in range(class_count) or start != next_frame or end < start:
+            if video is None:
+                raise ValueError(f"Timeline is not contiguous at row {line_number}.")
             raise ValueError(f"Invalid or overlapping IPN HandS timeline in {video}.")
         segments.append((source, start, end))
         next_frame = end + 1
     if next_frame != frame_count + 1:
+        if video is None:
+            raise ValueError("Timeline must be contiguous and cover every frame.")
         raise ValueError(f"Frame count differs from the refined timeline in {video}.")
     return segments
+
+
+def _segments(archive, video, frame_count):
+    video_name = str(video)
+    text = archive.read(f"temporal_annotations/{video_name}.txt").decode("utf-8-sig")
+    return _parse_timeline(text, frame_count=frame_count, class_count=len(_IPN_CLASS_CODES),
+                           video=video_name)
 
 
 def action_endpoints(start: int, end: int, *, streaming: bool) -> list[int]:
