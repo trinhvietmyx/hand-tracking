@@ -25,8 +25,11 @@ CONTINUOUS_PROTOCOL_VERSION = "ipn_hands_zoom_continuous_training_v1"
 SOURCE_FPS = 30
 DIRECTION_IDS = {5, 6, 7, 8}
 ZOOM_LABELS = {12: Gesture.ZOOM_IN, 13: Gesture.ZOOM_OUT}
-EXPECTED_CODES = ["NOG", "P1F", "P2F", "C1F", "C2F", "TUP", "TDN", "TLT",
-                  "TRT", "OP2", "2C1", "2C2", "ZIN", "ZOT", "GRB"]
+_IPN_CLASS_CODES = (
+    "NOG", "P1F", "P2F", "C1F", "C2F", "TUP", "TDN", "TLT",
+    "TRT", "OP2", "2C1", "2C2", "ZIN", "ZOT", "GRB",
+)
+EXPECTED_CODES = list(_IPN_CLASS_CODES)
 LANDMARK_ARCHIVES = {
     "ground_truth": ("IPN_HandS_landmarks_GT.zip", "landmarks_gt"),
     "mediapipe_hands": ("IPN_HandS_landmarks_MPHands.zip", "landmarks_mp_hands"),

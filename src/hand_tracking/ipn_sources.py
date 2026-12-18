@@ -21,11 +21,12 @@ SOURCES = {
         "published_sha256": "493bf53638d5b1477e28f05c41884f0cabdcb7b84f20d68f3d5d94e0b46fad4d",
     },
 }
+_MPHANDS_SHA256 = "e511bb2b902207b82a296190daadc30a057f3abc16f628579542d2b1274ce598"
 MPHANDS_SOURCE = {
     "filename": "IPN_HandS_landmarks_MPHands.zip",
     "id": "1Y-3_MUHJ6OYpv-BNof5vYDRR4YNgrGQ2",
-    "sha256": "e511bb2b902207b82a296190daadc30a057f3abc16f628579542d2b1274ce598",
-    "published_sha256": "e511bb2b902207b82a296190daadc30a057f3abc16f628579542d2b1274ce598",
+    "sha256": _MPHANDS_SHA256,
+    "published_sha256": _MPHANDS_SHA256,
 }
 _ARCHIVE_DIRS = {
     "IPN_HandS_annotations.zip": "annotations",
