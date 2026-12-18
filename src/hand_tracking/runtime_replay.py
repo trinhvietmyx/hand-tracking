@@ -462,7 +462,6 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
     threshold_results = []
     for threshold in thresholds:
         threshold_config = replace(config, confidence_threshold=float(threshold))
-        subject = None
         confirmations = []
         for video, stream in streams.items():
             video_confirmations = replay_gate_stream(stream, threshold_config)

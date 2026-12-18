@@ -102,11 +102,6 @@ def _ensure_dataset(config, plan):
             "samples": {split: record["samples"] for split, record in summary["splits"].items()}}
 
 
-def _manifest_rows(config, split):
-    manifest = read_manifest(config)
-    return [row for row in manifest["rows"] if row["split"] == split]
-
-
 def _aligned_ids(configs, split):
     groups = []
     for config in configs:
