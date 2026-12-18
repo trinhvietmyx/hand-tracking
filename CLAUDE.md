@@ -7,7 +7,14 @@
 - `src/hand_tracking/` là nơi đặt logic dùng chung. `cli.py` xử lý tham số, `app.py` điều phối webcam, `preview.py` vẽ và đọc phím, `control.py` xác nhận cử chỉ và gửi lệnh hệ điều hành.
 - `features.py`, các bộ đọc dữ liệu, `model.py` và `training.py` giữ hợp đồng đặc trưng, dữ liệu và checkpoint. Webcam và replay dùng chung phần tính chuyển động đã được đối chiếu. Mỗi luồng giữ thứ tự cập nhật trạng thái và điều kiện aperture riêng.
 - `scripts/` chứa điểm vào thực nghiệm và báo cáo. `notebooks/` trình bày và phân tích bằng cách gọi package dùng chung. Tránh sao chép pipeline vào từng script hoặc cell.
-- `configs/` chứa preset và kế hoạch thực nghiệm. Dùng `configs/*.local.json` cho thiết lập theo máy. `tests/` chứa `unittest` và fixture mô phỏng. Tài liệu mới thuộc `docs/` và được dẫn từ mục lục.
+- `configs/` chứa preset và kế hoạch thực nghiệm. Dùng `configs/*.local.json` cho thiết lập theo máy. `tests/` chứa `unittest` và fixture mô phỏng.
+- Khi đánh giá webcam, dùng [skill `hand-tracking-webcam-eval`](.agents/skills/hand-tracking-webcam-eval/SKILL.md).
+
+## Vị trí tài liệu
+
+- Lưu tài liệu Markdown mới trong `docs/`. Chọn nhóm phù hợp trong mục lục `docs/README.md`.
+- Cập nhật mục lục và các liên kết nội bộ khi thêm hoặc di chuyển tài liệu.
+- Dùng `README.md` hiện có ở gốc để giới thiệu dự án và làm mô tả gói Python.
 
 ## Tên và giao diện
 
