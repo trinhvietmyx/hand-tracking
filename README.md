@@ -21,6 +21,7 @@
   <a href="#demo"><strong>Xem demo</strong></a> ·
   <a href="#bat-dau"><strong>Cài đặt</strong></a> ·
   <a href="#su-dung">Điều khiển</a> ·
+  <a href="#luong-xu-ly">Kiến trúc</a> ·
   <a href="#ket-qua">Kết quả IPN HandS</a> ·
   <a href="#tai-lieu">Tài liệu</a>
 </p>
@@ -39,7 +40,7 @@ GIF phát lại bốn đoạn **TLT, TRT, TUP và TDN** từ dữ liệu IPN Han
 
 ## Cài đặt trên Windows
 
-Cần **Git**, **Python 3.11**, **PowerShell** và **webcam**. Ví dụ đặt môi trường Python và cache trên ổ D. Có thể sửa `$devCache` theo ổ dữ liệu của máy.
+Cần **Git**, **PowerShell** và **Python 3.11**. Gói Python hỗ trợ 3.11–3.12. Cần webcam để mở preview hoặc nhận diện. Chạy các lệnh dưới đây trong PowerShell, bắt đầu từ thư mục làm việc trên ổ D.
 
 ### 1. Clone và cài phụ thuộc
 
@@ -47,59 +48,86 @@ Cần **Git**, **Python 3.11**, **PowerShell** và **webcam**. Ví dụ đặt m
 git clone https://github.com/trinhvietmyx/hand-tracking.git
 cd hand-tracking
 
-$devCache = 'D:\DataApp\DevCache\CodexData'
-$venvPath = Join-Path $devCache 'python-envs\hand-tracking'
-$env:PIP_CACHE_DIR = Join-Path $devCache 'pip-cache'
+$devCache = 'D:\DataApp\DevCache'
+$venvPath = Join-Path $devCache 'CodexData\python-envs\hand-tracking'
+$env:PIP_CACHE_DIR = Join-Path $devCache 'CodexData\pip-cache'
 $env:TEMP = Join-Path $devCache 'hand-tracking-tmp'
 $env:TMP = $env:TEMP
-New-Item -ItemType Directory -Path (Split-Path $venvPath), $env:TEMP -Force | Out-Null
+$env:MPLCONFIGDIR = Join-Path $devCache 'Matplotlib\hand-tracking'
+$setupDirs = @((Split-Path $venvPath), $env:PIP_CACHE_DIR, $env:TEMP, $env:MPLCONFIGDIR)
+New-Item -ItemType Directory -Path $setupDirs -Force | Out-Null
 
-if (-not (Test-Path .venv)) {
-    py -3.11 -m venv $venvPath
-    New-Item -ItemType Junction -Path .venv -Target $venvPath | Out-Null
+if (-not (Test-Path -LiteralPath '.\.venv')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $venvPath 'Scripts\python.exe'))) {
+        py -3.11 -m venv $venvPath
+    }
+    New-Item -ItemType Junction -Path '.\.venv' -Target $venvPath | Out-Null
 }
 .\.venv\Scripts\python.exe -m pip install -e ".[app,research]"
 ```
 
-### 2. Mở camera và xem điểm mốc
+Nếu cần chạy notebook, dùng `.\.venv\Scripts\python.exe -m pip install -e ".[notebook]"` để cài JupyterLab, kernel và widget vào cùng môi trường. [Khai báo phụ thuộc](pyproject.toml) · [Hướng dẫn đọc notebook](docs/README.md#notebook)
+
+### 2. Xem trước camera
+
+Với bản clone mới, tải mô hình MediaPipe vào cache trên ổ D và tạo junction tại vị trí mà cấu hình mặc định đọc. Nếu `assets/hand_landmarker/hand_landmarker.task` đã có, chạy trực tiếp lệnh `preview` ở cuối khối.
 
 ```powershell
-$modelDir = 'assets/hand_landmarker'
+$modelCache = Join-Path $devCache 'hand-tracking\hand_landmarker'
 $modelUrl = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
-New-Item -ItemType Directory -Path $modelDir -Force | Out-Null
-Invoke-WebRequest -Uri $modelUrl -OutFile (Join-Path $modelDir 'hand_landmarker.task')
+New-Item -ItemType Directory -Path $modelCache, '.\assets' -Force | Out-Null
+$taskPath = Join-Path $modelCache 'hand_landmarker.task'
+if (-not (Test-Path -LiteralPath $taskPath -PathType Leaf)) {
+    Invoke-WebRequest -Uri $modelUrl -OutFile $taskPath
+}
+if (-not (Test-Path -LiteralPath '.\assets\hand_landmarker')) {
+    New-Item -ItemType Junction -Path '.\assets\hand_landmarker' -Target $modelCache | Out-Null
+}
 
-.\run.bat --config configs/ipn_hands_stream7.json preview
+.\run.bat preview
 ```
 
-Đưa một bàn tay vào khung hình để xem các điểm mốc. `preview` chỉ cần mô hình MediaPipe vừa tải. Nhấn <kbd>Q</kbd>, <kbd>Esc</kbd> hoặc đóng cửa sổ để thoát. [Nguồn và SHA-256 của mô hình](docs/project/HAND_LANDMARKER.md)
+Đưa một bàn tay vào khung hình để xem các điểm mốc. `preview` chỉ cần tệp MediaPipe `.task`. Nhấn <kbd>Q</kbd>, <kbd>Esc</kbd> hoặc đóng cửa sổ để thoát. [Nguồn và SHA-256 của mô hình](docs/project/HAND_LANDMARKER.md)
 
 <a name="su-dung"></a>
 
 ## Nhận diện và điều khiển
 
-Chạy `run.bat` để mở menu. Chế độ nhận diện cần checkpoint LSTM đúng với cấu hình. Dữ liệu, checkpoint và log của từng phiên được lưu cục bộ. [Vị trí checkpoint](docs/research/CHECKPOINTS.md)
+Chạy `.\run.bat` để mở menu. Mục **1** nhận diện cử chỉ và ghi log JSONL, mục **2** xem trước camera, mục **3** chạy kiểm thử. Menu và CLI mặc định dùng [cấu hình IPN HandS 7 lớp](configs/ipn_hands_stream7.json).
 
-- **1 · Nhận diện cử chỉ.** Dùng mô hình IPN HandS 7 lớp cho bốn hướng Throw, hai cử chỉ âm lượng và nền. Ghi log JSONL và khởi động ở Control OFF. [Thông tin mô hình](docs/research/CHECKPOINTS.md#ứng-viên-xác-nhận-nhanh-7-lớp)
-- **2 · Xem trước camera.** Hiển thị camera và điểm mốc bàn tay.
-- **3 · Chạy kiểm thử tự động.**
+Chế độ `run` cần tệp `.task`, checkpoint LSTM tại `checkpoint_path` và `manifest.json` trong `processed_dir`. Dùng checkpoint đi cùng manifest đã tạo khi huấn luyện vì loader kiểm tra SHA-256 của manifest. Với cấu hình mặc định, hai tệp này nằm ở `candidate/model.pt` và `processed/manifest.json` dưới `D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/`. [Vị trí và cách chọn checkpoint](docs/research/CHECKPOINTS.md)
 
-Quy trình thử webcam dùng mô hình IPN HandS 7 lớp đang chạy trong menu. [Hướng dẫn thử webcam](docs/evaluation/IPN7_WEBCAM_PILOT.md)
+Nếu máy dùng đường dẫn khác, sao chép preset thành `configs/ipn_hands.local.json`, chỉnh các đường dẫn rồi truyền tệp đó qua `--config`.
 
-Mở ngón (`ZIN – Zoom in`) để **tăng âm lượng hệ thống**. Chụm ngón (`ZOT – Zoom out`) để **giảm âm lượng hệ thống**. Mỗi lượt xác nhận gửi một phím âm lượng.
-
-Ở mục **1**, bật điều khiển bằng **F8**, rồi mở hoặc chụm ngón trong một nhịp. Ứng dụng phát lệnh trực tiếp khi nhận ra chuyển động rõ của ngón tay. Màn hình chỉ hiện trạng thái tay, điều khiển và lệnh gần nhất. Các chỉ số nhận diện nằm trong log JSONL.
+<details>
+<summary>Tạo checkpoint nếu máy chưa có</summary>
 
 ```powershell
-$ipnConfig = "configs/ipn_hands_stream7.json"
+$ipnConfig = 'configs/ipn_hands_stream7.json'
+.\run.bat --config $ipnConfig ipn-download --include-mphands
+.\run.bat --config $ipnConfig ipn-prepare
+.\.venv\Scripts\python.exe scripts/train_ipn_zoom.py --config $ipnConfig
+```
+
+`ipn-prepare` cần `processed_dir` mới. Nếu đã có dữ liệu đúng giao thức, dùng lại thư mục đó. Script train cần `output_dir` mới, chọn checkpoint trên validation và lưu vào `checkpoint_path`. [Dữ liệu đầu vào](docs/data/DATASET_GUIDE.md)
+
+</details>
+
+```powershell
+$ipnConfig = 'configs/ipn_hands_stream7.json'
 .\run.bat --config $ipnConfig check
 .\run.bat --config $ipnConfig run
 ```
 
-Ứng dụng khởi động ở **Control OFF**. Trong chế độ nhận diện có cửa sổ, nhấn <kbd>F8</kbd> để bật hoặc tạm dừng điều khiển và <kbd>F9</kbd> để thoát toàn cục. Đưa trình chiếu hoặc trình duyệt lên trước để nhận lệnh.
+`check` đọc cấu hình và báo tình trạng của các tệp model mà không mở camera. `run` khởi động ở **Control OFF**. Nhấn <kbd>F8</kbd> để bật hoặc tạm dừng điều khiển, <kbd>F9</kbd> để thoát. Đưa ứng dụng cần điều khiển lên trước để nhận lệnh.
 
-- **← Vuốt trái** về slide trước · **Vuốt phải →** sang slide tiếp theo
-- **↑ Vuốt lên** cuộn lên · **↓ Vuốt xuống** cuộn xuống
+| Cử chỉ | Thao tác |
+|---|---|
+| Vuốt trái hoặc phải | Về slide trước hoặc sang slide tiếp theo |
+| Vuốt lên hoặc xuống | Cuộn theo hướng vuốt |
+| Mở hoặc chụm ngón | Tăng hoặc giảm âm lượng hệ thống |
+
+Mở hoặc chụm ngón trong một nhịp để phát lệnh âm lượng. [Quy trình thử webcam 7 lớp](docs/evaluation/IPN7_WEBCAM_PILOT.md)
 
 <details>
 <summary>Ghi log JSONL cho một phiên thử IPN</summary>
@@ -116,17 +144,39 @@ Dùng tên tệp mới cho mỗi phiên. JSONL lưu dự đoán, trạng thái t
 
 <a name="luong-xu-ly"></a>
 
-## Từ webcam đến thao tác
+## Kiến trúc
 
-**Webcam → 21 điểm mốc → 44 đặc trưng mỗi khung → LSTM → GestureGate → phím hoặc cuộn trang.**
+**Webcam → 21 điểm mốc → 44 đặc trưng mỗi khung → bộ đệm 20 Hz → LSTM và tín hiệu chuyển động → `GestureGate` → thao tác hệ điều hành.**
 
-OpenCV đọc khung hình và MediaPipe xác định điểm mốc. Bộ đệm lấy mẫu ở 20 Hz trước khi đưa chuỗi vào LSTM. GestureGate xác nhận theo độ tin cậy, độ ổn định và thời gian chờ giữa các lệnh. [Sơ đồ cấu hình legacy](docs/media/pipeline.svg) · [Đặc tả tiền xử lý](docs/data/DATA_PREPROCESSING.md)
+Cấu hình webcam mặc định dùng cửa sổ **20 × 44**. `GestureGate` quyết định thời điểm xác nhận dựa trên dự đoán, tín hiệu chuyển động, độ ổn định và thời gian chờ giữa các lệnh.
+
+- **Một điểm vào.** `run.bat`, `python -m hand_tracking` và lệnh cài đặt `hand-tracking` dùng cùng `cli.main()` cho các lệnh ứng dụng. CLI chỉ nạp dependency camera và mô hình khi lệnh cần chúng. [CLI](src/hand_tracking/cli.py)
+- **Tách hiển thị khỏi điều phối.** `app.py` quản lý vòng webcam và suy luận. `preview.py` vẽ khung hình và đọc phím cho cả preview và công cụ thu clip. `control.py` giữ quy tắc xác nhận và gửi thao tác hệ điều hành. [Runtime](src/hand_tracking/app.py) · [Preview](src/hand_tracking/preview.py) · [Điều khiển](src/hand_tracking/control.py)
+- **Dùng chung phần tính chuyển động.** Webcam và replay chia sẻ đặc trưng và tín hiệu từ cửa sổ dự đoán. Mỗi luồng giữ cách xử lý mất dấu tay, điều kiện aperture và thứ tự cập nhật gate của mình. Log JSONL lưu sự kiện và số liệu, không lưu ảnh hay video. [Đặc trưng](src/hand_tracking/features.py) · [Replay](src/hand_tracking/runtime_replay.py)
+- **Giữ khả năng tái lập.** Preset JSON chọn nguồn dữ liệu và mô hình. Checkpoint giữ hợp đồng đặc trưng, thứ tự nhãn và fingerprint manifest. Các thí nghiệm IPN chia dữ liệu theo người và chọn mô hình trên validation. [Tiền xử lý](docs/data/DATA_PREPROCESSING.md) · [Quyết định nghiên cứu](docs/project/DECISION_LOG.md)
+
+## Cấu trúc thư mục
+
+```text
+src/hand_tracking/   Mã ứng dụng, dữ liệu, mô hình và đánh giá
+configs/             Preset webcam, thu clip và kế hoạch thực nghiệm
+scripts/             Điểm vào huấn luyện, replay và xuất báo cáo
+tests/               Kiểm thử unittest và fixture mô phỏng
+notebooks/           Phân tích và trình bày thực nghiệm
+docs/                Hướng dẫn, quyết định kỹ thuật và hồ sơ nghiên cứu
+assets/              Vị trí mô hình MediaPipe cục bộ
+data/                Dữ liệu nguồn, dữ liệu đã xử lý và clip legacy
+models/              Checkpoint cục bộ của các thực nghiệm
+experiments/         Kết quả chạy và log JSONL
+```
+
+Mô hình và dữ liệu chạy thực tế được giữ cục bộ. Xem [sơ đồ dữ liệu đầy đủ](docs/PROJECT_STRUCTURE.md) và [quy ước phát triển](CLAUDE.md).
 
 <a name="ket-qua"></a>
 
 ## Kết quả IPN HandS
 
-Nghiên cứu dùng dữ liệu từ **50 người**, chia theo người thành **30 train / 7 validation / 13 test**. Ứng viên E4 dùng LSTM một tầng, kích thước ẩn 32 và chuỗi **20 × 44**. [Phân tích dữ liệu](docs/data/DATASET_ANALYSIS.md)
+Nghiên cứu dùng dữ liệu từ **50 người**, chia theo người thành **30 train / 7 validation / 13 test**. Kết quả dưới đây thuộc thí nghiệm E4 **5 lớp** với LSTM một tầng, kích thước ẩn 32 và chuỗi **20 × 44**. [Phân tích dữ liệu](docs/data/DATASET_ANALYSIS.md) · [Kết quả của cấu hình 7 lớp](docs/research/CHECKPOINTS.md)
 
 > **0,6933 Macro-F1 validation** cho ứng viên và **0,5941** cho baseline hidden size 64, trung bình trên ba seed của E4. [Kết quả huấn luyện](docs/research/TRAINING_RESULTS.md)
 
