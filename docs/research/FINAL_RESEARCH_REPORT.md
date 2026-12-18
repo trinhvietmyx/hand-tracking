@@ -1,6 +1,6 @@
 # Báo cáo nghiên cứu cuối kỳ — di trú sang IPN HandS
 
-**Trạng thái:** Hoàn tất các pha phân tích dữ liệu, tiền xử lý, thiết kế, huấn luyện, đánh giá offline và tích hợp ứng viên. Nghiệm thu webcam độc lập đang chờ người tham gia và thiết bị; vì vậy báo cáo tổng kết offline này chưa chứng nhận hệ thống real-time và chưa đóng Phase 7.
+Báo cáo ghi lại giai đoạn tích hợp ứng viên IPN HandS 5 lớp. Khi tổng kết, dự án đã hoàn tất phân tích dữ liệu, tiền xử lý, thiết kế, huấn luyện và đánh giá offline. Phase 7 vẫn chờ nghiệm thu webcam độc lập.
 
 ## 1. Mục tiêu và lựa chọn dữ liệu
 
@@ -32,7 +32,7 @@ Sau khi khóa model/config, candidate seed 42 được đánh giá test một l�
 
 Đường app có cấu hình IPN riêng và candidate checkpoint tải được; Control OFF khi khởi động. Regression suite đạt 117/117. Những kiểm tra đó xác nhận code/config/artifact ở môi trường phát triển, chưa thay thế kiểm thử camera.
 
-Phase webcam cần ít nhất 5 người ngoài train, 10 lượt mỗi hướng/người, 5 phút nền/người và điều kiện ánh sáng, khoảng cách, góc, tốc độ khác nhau. Roadmap đặt mục tiêu trung bình ≥90% lượt phát hiện đúng, mỗi hướng ≥80%, ≤1 lệnh sai/10 phút nền và p95 từ lúc gesture kết thúc đến lúc phát lệnh ≤500 ms. Chưa có dữ liệu thực tế cho các chỉ số này; xem [REALTIME_EVALUATION.md](../evaluation/REALTIME_EVALUATION.md). Replay cho thấy candidate cần cải thiện trước khi cân nhắc dùng điều khiển; legacy tiếp tục làm mặc định.
+Phase webcam cần ít nhất 5 người ngoài train, 10 lượt mỗi hướng/người, 5 phút nền/người và điều kiện ánh sáng, khoảng cách, góc, tốc độ khác nhau. Roadmap đặt mục tiêu trung bình ≥90% lượt phát hiện đúng, mỗi hướng ≥80%, ≤1 lệnh sai/10 phút nền và p95 từ lúc gesture kết thúc đến lúc phát lệnh ≤500 ms. Khi tổng kết E4, replay cho thấy ứng viên 5 lớp cần cải thiện và menu lúc đó vẫn dùng legacy. Giao thức thử và cấu hình hiện hành được ghi trong [hướng dẫn nghiệm thu webcam](../evaluation/REALTIME_EVALUATION.md).
 
 ## 6. Kết luận và giới hạn
 

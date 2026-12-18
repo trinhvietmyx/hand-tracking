@@ -2,9 +2,9 @@
 
 ## D-001 — Giữ checkpoint legacy làm mặc định trong lúc nghiệm thu
 
-- **Trạng thái:** Đang áp dụng.
+- **Trạng thái:** Quyết định của giai đoạn thử IPN 5 lớp. Menu hiện dùng [cấu hình IPN 7 lớp](../../configs/ipn_hands_stream7.json).
 - **Căn cứ:** `docs/research/IPN_HANDS_MIGRATION.md:111-119` ghi nhận phép chuyển miền trên 50 clip legacy chỉ đúng 10/50 và các mẫu đúng đều là BACKGROUND; chưa có webcam evaluation với model IPN.
-- **Hệ quả:** `configs/default.json` giữ checkpoint legacy; IPN chạy qua `configs/ipn_hands.json` ở chế độ có giám sát và Control OFF lúc khởi động.
+- **Hệ quả tại thời điểm đó:** `configs/default.json` giữ checkpoint legacy. Bản IPN nghiên cứu chạy qua `configs/ipn_hands.json` với Control OFF lúc khởi động.
 
 ## D-002 — Giữ nguyên annotation ZIP thực nhận và ghi cả hai checksum
 
@@ -61,12 +61,12 @@
 
 ## D-011 — Chưa thay checkpoint mặc định trước khi qua webcam độc lập
 
-- **Trạng thái:** Đang áp dụng.
+- **Trạng thái:** Quyết định triển khai ở giai đoạn IPN 5 lớp. Xem riêng [giao thức nghiệm thu webcam hiện hành](../evaluation/REALTIME_EVALUATION.md).
 - **Căn cứ:** Candidate validation/test là window-level offline; precision gesture còn thấp, coverage hữu hạn, test từng được xem và chưa có thử nghiệm webcam với người ngoài train.
 - **Hệ quả:** Giữ legacy làm mặc định và candidate IPN riêng ở Control OFF. Chỉ cân nhắc thay mặc định sau khi đạt tiêu chí webcam trong `MIGRATION_PLAN.md`.
 
 ## D-012 — Khóa threshold 0,98 từ validation causal replay; không xem đây là tiêu chí đạt
 
-- **Trạng thái:** Đã pin trong `configs/ipn_hands_candidate.json` cho thử nghiệm có giám sát.
+- **Trạng thái:** Đã pin trong preset cũ `configs/ipn_hands_candidate.json` cho đợt thử có giám sát bản 5 lớp.
 - **Căn cứ:** Causal replay trên 7 subject/28 MPHands validation videos quét 0,80–0,98. Subject-level one-SE giữ tất cả ngưỡng; 0,98 giảm false activations nhất trong vùng nhưng chỉ detect 21/112 gesture và còn 0,232 false activation/phút. Không threshold nào đạt event recall ≥90% và ≤0,1 false activation/phút.
 - **Hệ quả:** Dùng 0,98 làm ngưỡng conservative cho candidate Control OFF; không đổi checkpoint hay default. Kết quả validation là phát triển, không phải webcam acceptance; legacy tiếp tục làm mặc định.

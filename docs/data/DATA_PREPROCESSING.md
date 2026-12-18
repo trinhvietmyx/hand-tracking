@@ -8,7 +8,7 @@ Pipeline đọc annotation và landmarks GT của IPN HandS, không đọc RGB h
 
 Ở lần phân tích 26/11/2026, annotation ZIP pin có hash thực nhận khác hash công bố trong README tác giả; GT hash khớp. Sai khác và số đếm 7.763 đoạn / 801.476 frame được ghi trong report; không tự đổi archive. Ba thư mục dữ liệu và NPZ đã xử lý bị .gitignore loại khỏi Git. [Vị trí dữ liệu cục bộ](DATASET_GUIDE.md)
 
-`configs/ipn_hands.json` giữ giao thức GT làm baseline. E1/E4 sau đó chọn nguồn MPHands cho candidate; nguồn này có manifest, processed_dir, checkpoint và output riêng trong `configs/ipn_hands_mphands.json`/`configs/ipn_hands_candidate.json`. Không trộn hoặc ghi đè artifacts giữa hai nguồn.
+`configs/ipn_hands.json` giữ giao thức GT làm baseline. Cấu hình nghiên cứu `configs/ipn_hands_mphands.json` dùng manifest, `processed_dir`, checkpoint và output riêng cho MPHands. E1/E4 đã chọn MPHands cho ứng viên 5 lớp. Xem cấu hình webcam hiện hành trong [hướng dẫn checkpoint](../research/CHECKPOINTS.md).
 
 ## 2. Chia nhóm trước khi tạo cửa sổ
 

@@ -1,5 +1,7 @@
 # Model Evaluation — IPN HandS
 
+Các số liệu bên dưới thuộc đợt thử ứng viên IPN HandS 5 lớp. Phiên webcam hiện hành dùng cấu hình 7 lớp. [Hướng dẫn thử webcam](IPN7_WEBCAM_PILOT.md)
+
 ## Giao thức chọn
 
 Candidate được chọn bằng validation, theo quy tắc one-standard-error đã ghi trong [EXPERIMENT_PLAN.md](../research/EXPERIMENT_PLAN.md). E4 so sánh LSTM một tầng hidden 32 với baseline hidden 64, cùng nguồn huấn luyện/đánh giá MediaPipe Hands, biểu diễn absolute, 20 frame và ba seed. Split theo người gồm 30 train, 7 validation và 13 test. Test không tham gia lựa chọn.
@@ -51,7 +53,7 @@ Trên cùng 1.817 cửa sổ validation có landmark hợp lệ (support BG/acti
 
 One-SE subject-level chọn threshold **0,98** trong vùng recall cho phép vì có ít background activation nhất. Tuy vậy, không threshold nào đạt mục tiêu roadmap ≤0,1 false activation/phút (≤1/10 phút) hoặc event recall đề xuất ≥90%. Ở 0,98, recall LEFT/RIGHT/UP/DOWN lần lượt 17,86% / 14,29% / 32,14% / 10,71%; 91/112 gesture bị bỏ sót. p95 chỉ tính 21 event đã phát hiện trên timeline clip, không phải latency webcam.
 
-Do đó `configs/ipn_hands_candidate.json` pin threshold 0,98 cho thử nghiệm có giám sát, Control OFF. Threshold này không làm candidate đạt tiêu chí triển khai. Không đưa candidate thành mặc định và không dùng test để điều chỉnh.
+Đợt thử có giám sát đã dùng threshold 0,98 trong preset cũ `configs/ipn_hands_candidate.json` với Control OFF. Ứng viên 5 lớp chưa đạt tiêu chí triển khai ở ngưỡng đã chọn.
 
 ## Test: báo cáo mô tả một lần, không độc lập
 
@@ -94,7 +96,7 @@ Có **311 cửa sổ thật là BACKGROUND** bị dự đoán thành một hư�
 - Coverage phụ thuộc cách tạo candidate windows và source landmark; coverage test 58,63% không so trực tiếp với validation 43,16% vì tập candidate khác nhau.
 - IPN HandS là benchmark clip có nhãn/rìa đoạn. Webcam tạo chuỗi causal trượt và chịu mất tracking, ánh sáng, góc, khoảng cách và khác biệt người dùng.
 - Cử chỉ nguồn được ánh xạ sang lớp ứng dụng không đồng nghĩa chuyển động đó giống hệt gesture điều khiển. Không có kết quả real-time độc lập ở thời điểm báo cáo.
-- Không hiệu chỉnh threshold từ test. Candidate giữ cấu hình riêng `configs/ipn_hands_candidate.json`, Control OFF; default/legacy không thay đổi.
+- Kết quả test chỉ dùng để mô tả mô hình ở ngưỡng đã khóa trên validation.
 
 Artifacts đầy đủ, theo từng seed và hash, nằm cục bộ trong `experiments/ipn_hands/runs/E4/`. Report test đã khóa tại `experiments/ipn_hands/candidate/final_test_report.json`; SHA-256 `d1975a13ac7f1cc38fe27e729bd76b62a4462c6a2efa70527c0238748ba36952`.
 

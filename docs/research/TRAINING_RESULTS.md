@@ -47,10 +47,9 @@ One-SE threshold là 0,658549; chỉ candidate đủ điều kiện. Candidate �
 
 ![Learning curves E4 qua ba seed](../media/ipn_hands/e4_learning_curves.png)
 
-## Ứng viên đã khóa
+## Hồ sơ ứng viên E4 đã khóa
 
-- Cấu hình chạy riêng: `configs/ipn_hands_candidate.json`; Control OFF.
+- Đợt E4 từng dùng preset `configs/ipn_hands_candidate.json` với Control OFF. Xem [checkpoint hiện hành](CHECKPOINTS.md) để chạy webcam.
 - Checkpoint: `experiments/ipn_hands/runs/E4/E4_mediapipe_hands_absolute_l1_h32_t20_s42_a1/model.pt`.
 - SHA-256: `8cb03b866b2f1405d6a09e225a2243b404fb9ef3245334c1ea04635bd474fb40`.
-- Candidate không thay cấu hình mặc định hoặc checkpoint legacy.
 - `experiments/ipn_hands/candidate/final_test_started.json` khóa đánh giá test mô tả chạy một lần; xem [MODEL_EVALUATION.md](../evaluation/MODEL_EVALUATION.md) để biết giới hạn.

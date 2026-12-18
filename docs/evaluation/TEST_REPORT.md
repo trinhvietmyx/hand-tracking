@@ -1,11 +1,13 @@
 # Test Report — IPN HandS Migration
 
-## Kết quả tự động
+Đây là báo cáo kiểm thử đợt chuyển đổi IPN HandS 5 lớp. Để kiểm tra cấu hình hiện hành, chạy `.\run.bat --config configs/ipn_hands_stream7.json check`.
+
+## Kết quả tự động ngày 27/11/2026
 
 - Lệnh: `.\run.bat test`
-- Kết quả gần nhất: **117/117 tests passed** (2026-11-27).
+- Kết quả **117/117 test đạt**.
 - Regression bao phủ dữ liệu/timeline, split theo người, feature/mirror, thiếu landmark, checkpoint/source contract, runner, event scoring, gate replay và tính toàn vẹn artifact; có kiểm tra common-endpoint selection cho sweep sequence length.
-- `.\run.bat --config configs/ipn_hands_candidate.json check` xác minh cấu hình và vị trí tệp. `load_gesture_model` nạp trực tiếp checkpoint seed 42 đã lưu ở epoch 28, kiến trúc LSTM 1×32, input 20×44 và 10.149 tham số.
+- Lệnh `check` đã xác minh preset E4 `configs/ipn_hands_candidate.json` trước khi preset này được bỏ khỏi repo. `load_gesture_model` nạp trực tiếp checkpoint seed 42 đã lưu ở epoch 28, kiến trúc LSTM 1×32, input 20×44 và 10.149 tham số.
 - Test với camera và adapter giả lập xác nhận Control OFF chỉ ghi confirmation. Khi Control ON, log giữ mốc khung hình và ghi thêm mốc hoàn thành gửi lệnh trên cùng đồng hồ monotonic.
 
 Regression suite xác nhận phần mềm và artifact trong môi trường phát triển. Không được diễn giải là E2E webcam hoặc kiểm thử khả năng tương tác OS.
@@ -30,4 +32,4 @@ Sau khi khóa candidate bằng validation, test split được chấm một lầ
 
 ## Hạn chế và bước để đóng test gate
 
-Phase webcam cần chạy protocol [REALTIME_EVALUATION.md](REALTIME_EVALUATION.md), bao gồm bốn hướng, nền tối thiểu 5 phút/người, ngoài phạm vi, mất tracking, ánh sáng/khoảng cách/góc/tốc độ, FPS và end-to-end latency. Ghi sai/duplicate command tách biệt với cửa sổ model dự đoán nhầm. Chưa chuyển checkpoint IPN thành mặc định.
+Phase webcam cần chạy protocol [REALTIME_EVALUATION.md](REALTIME_EVALUATION.md), bao gồm bốn hướng, nền tối thiểu 5 phút/người, ngoài phạm vi, mất tracking, ánh sáng/khoảng cách/góc/tốc độ, FPS và end-to-end latency. Ghi sai/duplicate command tách biệt với cửa sổ model dự đoán nhầm.

@@ -8,8 +8,8 @@ Nghiệm thu độc lập cần camera chạy trong môi trường thực tế v
 
 ## Hồ sơ bản 5 lớp trước đây
 
-- Candidate config riêng: `configs/ipn_hands_candidate.json`, model LSTM 1×32, input 20×44, nguồn train MediaPipe Hands IPN; `control_enabled=false`.
-- Ứng dụng hiện có đường MediaPipe Hands → chọn tay → chuẩn hóa/trích 44 đặc trưng → buffer causal → classifier → gesture gate → adapter điều khiển.
+- Bản thử 5 lớp từng dùng `configs/ipn_hands_candidate.json`, nay đã được bỏ khỏi repo. Mô hình LSTM 1×32 nhận đầu vào 20×44, huấn luyện trên MediaPipe Hands IPN và khởi động với Control OFF.
+- Pipeline của bản thử đi từ MediaPipe Hands qua chọn tay, trích 44 đặc trưng, bộ đệm causal, classifier và gesture gate đến adapter điều khiển.
 - Cửa sổ demo IPN hiển thị `TLT - Throw left`, `TRT - Throw right`, `TUP - Throw up` và `TDN - Throw down`. `NOG - Non-gesture / other` đại diện cho lớp nền gộp NOG và các cử chỉ ngoài phạm vi. Log JSONL dùng mã hành động như `SWIPE_LEFT` để đối chiếu lượt thử.
 - Khi biên độ cổ tay trong chuỗi nhỏ hơn hoặc bằng 1% cạnh dài khung hình, cấu hình candidate hiển thị `Non-gesture` và xử lý chuỗi như lớp nền. JSONL giữ dự đoán LSTM trong `prediction.label` và ghi kết quả sau lọc trong `prediction.decision`. Đây là ngưỡng thử nghiệm cho webcam.
 - `Throw up` cần một nhịp cổ tay đi lên ít nhất 2% cạnh dài khung hình trong khoảng 150–600 ms, sau khi lấy trung vị ba mẫu để giảm nhiễu. Trong nhịp này, độ dịch chuyển dọc phải ít nhất bằng độ dịch chuyển ngang. Cổ tay có thể quay về vị trí ban đầu trong cùng chuỗi. Nếu dự đoán Up thiếu điều kiện chuyển động, ứng dụng hiện `Non-gesture` và ghi `prediction.upward_motion=false`.
@@ -49,7 +49,7 @@ Theo tiêu chí trong [MIGRATION_PLAN.md](../project/MIGRATION_PLAN.md):
 1. Tuyển ít nhất 5 người chưa xuất hiện trong train; mỗi người thực hiện 10 lượt cho mỗi hướng (LEFT/RIGHT/UP/DOWN) và tối thiểu 5 phút giữ trạng thái nền. Ghi mã người ẩn danh, phiên máy/camera và điều kiện thử.
 2. Bao phủ các mức ánh sáng, khoảng cách, góc tay/camera, tốc độ cử chỉ; thử NOG/cử chỉ ngoài phạm vi, không có tay, mất tracking và chuỗi chưa đủ dài.
 3. Chạy với `configs/ipn_hands_stream7.json`, Control OFF trong hướng dẫn/thử đầu. Ghi nhãn từng lượt, thời điểm bắt đầu/kết thúc, kết quả nhận diện, track loss, false activation, duplicate command và command dự định. Chỉ bật phát lệnh OS sau khi người vận hành chủ động bật F8 trong lượt an toàn.
-4. Đo FPS và latency p50/p95 từ lúc kết thúc cử chỉ đến lúc hệ thống phát lệnh. Tách model-only latency khỏi toàn pipeline; ghi CPU/GPU, camera, độ phân giải, phiên bản MediaPipe và thời lượng nền. Dùng ngưỡng chung và điều kiện riêng cho Right đã khóa trên validation. Đánh giá độc lập trên lượt webcam mới.
+4. Đo FPS và latency p50/p95 từ lúc kết thúc cử chỉ đến lúc hệ thống phát lệnh. Tách model-only latency khỏi toàn pipeline, ghi CPU/GPU, camera, độ phân giải, phiên bản MediaPipe và thời lượng nền. Dùng các ngưỡng trong `configs/ipn_hands_stream7.json` và đánh giá trên lượt webcam mới.
 5. Không lưu video/hình nếu không cần; timestamp và nhãn lượt vẫn đủ để tính metric. Báo cáo số liệu theo từng người và từng hướng, không chỉ trung bình gộp.
 
 ### Ngưỡng đề xuất trong roadmap

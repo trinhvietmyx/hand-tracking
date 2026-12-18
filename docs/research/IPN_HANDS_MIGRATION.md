@@ -116,7 +116,7 @@ Cả hai thí nghiệm và thứ tự khám phá được giữ lại. Biến th
 
 Kết quả chuyển miền của biến thể motion trên 50 clip test tự thu là 10/50, tương ứng 20%. Cả 10 clip đúng đều thuộc BACKGROUND. Những clip này giữ nhãn cho toàn động tác, trong khi giao thức IPN tạo cửa sổ kết thúc tại biên động tác. Sự khác nhau về canh thời gian, tư thế tay và nguồn landmark cần được xem xét khi diễn giải.
 
-Vì bằng chứng chuyển miền còn yếu, cấu hình mặc định và menu chạy demo tiếp tục dùng checkpoint legacy. Nghiên cứu IPN dùng cấu hình riêng. Đây là phần chuyển đổi chưa được nghiệm thu cho thay thế vận hành webcam. Có thể chạy `--config configs/ipn_hands.json run` để kiểm tra có giám sát, bắt đầu Control OFF.
+Tại thời điểm kiểm tra chuyển miền, menu vẫn dùng checkpoint legacy và nghiên cứu IPN dùng cấu hình riêng. Hướng dẫn chạy webcam hiện hành nằm trong [tài liệu checkpoint](CHECKPOINTS.md).
 
 Offline dùng GT đã hiệu chỉnh, còn webcam dùng MediaPipe. Các video thiếu tay đã bị lọc, và một số frame nguồn có hai tay trong khi runtime yêu cầu đúng một tay. Các khác biệt này có thể ảnh hưởng đến độ chính xác ngoài thực tế.
 
@@ -130,7 +130,7 @@ Bốn lệnh cũ và F8/F9 được giữ ở adapter hiện có. Kết quả 37
 - `data/processed/ipn_hands/ground_truth/len30/` giữ manifest và ba NPZ dùng chung cho hai thí nghiệm.
 - `models/checkpoints/ipn_hands/baseline/gesture_lstm.pt` và `experiments/ipn_hands/baseline/` giữ baseline.
 - `models/checkpoints/ipn_hands/motion/gesture_lstm.pt` và `experiments/ipn_hands/motion/` giữ biến thể motion.
-- `configs/legacy.json` giữ cấu hình bộ tự thu. Các notebook cũ được gắn rõ với cấu hình này.
+- `configs/legacy.json` từng giữ cấu hình bộ tự thu. Các notebook legacy hiện đọc [cấu hình thu dữ liệu](../../configs/collection.json).
 - `notebooks/03_ipn_hands.ipynb` đọc dữ liệu và báo cáo thật của nghiên cứu mới.
 
 **8. Tái lập**
