@@ -22,7 +22,7 @@ Mỗi khung vẽ 21 điểm xy của tay hoạt động và quỹ đạo cổ ta
 
 - `landmark-demo.gif`: phát lại landmark xy từ một clip test của mỗi nhãn. Confidence và nhãn dự đoán được tính lại bằng `predict_gesture()` trên toàn bộ chuỗi đặc trưng của clip, dùng checkpoint notebook ở epoch 23.
 - `landmark-demo-still.png`: một khung hình của bản phát lại để xem khi không dùng ảnh động.
-- `app-preview.png`: đầu ra của hàm `draw_preview()` thật trong `app.py`, dùng landmark đã lưu trên nền trống. Đây là render tĩnh để minh họa giao diện; `FPS: 0.0` không phải benchmark camera. Không mở webcam hoặc gửi thao tác desktop khi dựng ảnh.
+- `app-preview.png`: kết xuất bằng [`draw_preview()`](../../src/hand_tracking/preview.py) với landmark đã lưu trên nền trống. Đây là ảnh tĩnh minh họa giao diện. Giá trị `FPS: 0.0` là số hiển thị trên ảnh. Không mở webcam hoặc gửi thao tác desktop khi dựng ảnh.
 
 GIF giữ chuyển động và hướng của dữ liệu, với phép phóng to đồng nhất để dễ nhìn. Nhãn dự đoán đứng yên trong mỗi clip vì được tính từ toàn bộ chuỗi. Có ví dụ vuốt lên bị nhầm thành vuốt xuống; không gán nhãn thành công cho mẫu đó. Nhịp GIF dùng 100 ms/khung và có giữ khung cuối để người xem đọc được nhãn, không dùng thời lượng GIF để đo độ trễ nhận diện.
 

@@ -6,13 +6,13 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from .app import draw_preview, poll_key
 from .camera import Camera, CameraFrame
 from .config import ProjectConfig
 from .dataset import DatasetStore, RecordedClip
 from .features import SequenceBuffer, extract_features
 from .labels import Gesture
 from .landmarks import HandObservation, HandTracker
+from .preview import draw_preview, poll_key
 
 
 class ClipRejected(ValueError):
