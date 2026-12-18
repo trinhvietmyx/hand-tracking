@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 
+from .config import ProjectConfig
 from .labels import Gesture, ZOOM_GESTURES
 
 FEATURE_VERSION = "xy_palm_v1"
@@ -281,6 +282,38 @@ def has_recent_gesture_motion(sequence: np.ndarray, gesture: Gesture, sample_rat
         Gesture.SWIPE_UP: (-dy, dx), Gesture.SWIPE_DOWN: (dy, dx),
     }[gesture]
     return bool(along >= 0.025 and along >= 1.5 * abs(across))
+
+
+def _prediction_motion(
+    sequence: np.ndarray, label: Gesture, config: ProjectConfig, *, startup_window: bool,
+) -> dict[str, bool]:
+    """Return motion signals that apply to the current prediction."""
+    sample_rate = config.sample_rate_hz
+    motion = {"rightward_motion": wrist_moving_right(sequence, config.right_motion_min_displacement)}
+    if label == Gesture.SWIPE_UP:
+        motion["upward_motion"], motion["strong_upward_motion"] = wrist_up_motion(
+            sequence, config.up_motion_min_displacement, sample_rate,
+            check_steady=config.up_motion_confidence_threshold is not None,
+        )
+    if label in ZOOM_GESTURES:
+        motion["zoom_motion"], motion["steady_finger_spread"] = zoom_finger_motion(
+            sequence, spreading=label == Gesture.ZOOM_IN,
+        )
+    if startup_window or config.gesture_switch_stable_ms is not None:
+        motion["recent_gesture_motion"] = has_recent_gesture_motion(sequence, label, sample_rate)
+    if config.horizontal_after_up_min_displacement is not None:
+        motion["clear_horizontal_motion"] = clear_horizontal_wrist_motion(
+            sequence, label, sample_rate, config.horizontal_after_up_min_displacement,
+        )
+    if config.throw_motion_assist and label in (Gesture.SWIPE_RIGHT, Gesture.SWIPE_DOWN):
+        motion["throw_motion_supported"] = throw_motion_support(sequence, label, sample_rate)
+    if config.throw_motion_assist and label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
+        motion["horizontal_flick"] = horizontal_throw_flick(sequence, label, sample_rate)
+    if config.throw_motion_assist and label in (Gesture.SWIPE_UP, Gesture.SWIPE_DOWN):
+        motion["vertical_flick"] = vertical_throw_flick(sequence, label, sample_rate)
+    if config.zoom_rearm_hold_ms is not None:
+        motion["zoom_fingers_still"] = zoom_fingers_still(sequence, sample_rate)
+    return motion
 
 
 class SequenceBuffer:

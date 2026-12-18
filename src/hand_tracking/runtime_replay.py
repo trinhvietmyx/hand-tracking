@@ -14,15 +14,11 @@ from zipfile import ZipFile
 from .control import GestureGate
 from .dataset import load_split
 from .down_flick import DownFlickStream
-from .features import (
-    clear_horizontal_wrist_motion, has_recent_gesture_motion, horizontal_throw_flick, throw_motion_support,
-    vertical_throw_flick, wrist_is_stationary, wrist_moving_right,
-    wrist_up_motion, zoom_aperture_gesture, zoom_finger_motion, zoom_fingers_still,
-)
+from .features import _prediction_motion, wrist_is_stationary, zoom_aperture_gesture
 from .finger_volume import FingerVolumeStream
 from .ipn_hands import SOURCE_FPS, _segments, action_label, frame_features, read_manifest, stream_window_samples
 from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verify_sources
-from .labels import CLASS_NAMES, Gesture, ZOOM_GESTURES
+from .labels import CLASS_NAMES, Gesture
 from .model import load_gesture_model
 
 
@@ -375,34 +371,7 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
             label = Gesture(int(labels[index]))
             step["prediction"] = label.name
             step["confidence"] = float(confidences[index])
-            step["rightward_motion"] = wrist_moving_right(
-                sequences[index], config.right_motion_min_displacement
-            )
-            if label == Gesture.SWIPE_UP:
-                step["upward_motion"], step["strong_upward_motion"] = wrist_up_motion(
-                    sequences[index], config.up_motion_min_displacement, config.sample_rate_hz,
-                    check_steady=config.up_motion_confidence_threshold is not None,
-                )
-            if label in ZOOM_GESTURES:
-                step["zoom_motion"], step["steady_finger_spread"] = zoom_finger_motion(
-                    sequences[index], spreading=label == Gesture.ZOOM_IN,
-                )
-            if step["startup_window"] or config.gesture_switch_stable_ms is not None:
-                step["recent_gesture_motion"] = has_recent_gesture_motion(
-                    sequences[index], label, config.sample_rate_hz,
-                )
-            if config.horizontal_after_up_min_displacement is not None:
-                step["clear_horizontal_motion"] = clear_horizontal_wrist_motion(
-                    sequences[index], label, config.sample_rate_hz, config.horizontal_after_up_min_displacement,
-                )
-            if config.throw_motion_assist and label in (Gesture.SWIPE_RIGHT, Gesture.SWIPE_DOWN):
-                step["throw_motion_supported"] = throw_motion_support(sequences[index], label, config.sample_rate_hz)
-            if config.throw_motion_assist and label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
-                step["horizontal_flick"] = horizontal_throw_flick(sequences[index], label, config.sample_rate_hz)
-            if config.throw_motion_assist and label in (Gesture.SWIPE_UP, Gesture.SWIPE_DOWN):
-                step["vertical_flick"] = vertical_throw_flick(sequences[index], label, config.sample_rate_hz)
-            if config.zoom_rearm_hold_ms is not None:
-                step["zoom_fingers_still"] = zoom_fingers_still(sequences[index], config.sample_rate_hz)
+            step.update(_prediction_motion(sequences[index], label, config, startup_window=step["startup_window"]))
             if config.zoom_aperture_fallback and label == Gesture.BACKGROUND and not step["startup_window"]:
                 aperture_zoom = zoom_aperture_gesture(sequences[index], config.sample_rate_hz)
                 if aperture_zoom is not None:

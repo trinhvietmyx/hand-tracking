@@ -16,11 +16,7 @@ from .camera import Camera
 from . import __version__
 from .config import ProjectConfig
 from .down_flick import DownFlickStream
-from .features import (
-    SequenceBuffer, clear_horizontal_wrist_motion, extract_features, has_recent_gesture_motion, horizontal_throw_flick,
-    vertical_throw_flick, wrist_is_stationary,
-    throw_motion_support, wrist_moving_right, wrist_up_motion, zoom_aperture_gesture, zoom_finger_motion, zoom_fingers_still,
-)
+from .features import SequenceBuffer, _prediction_motion, extract_features, wrist_is_stationary, zoom_aperture_gesture
 from .finger_volume import FingerVolumeStream
 from .labels import Gesture, ZOOM_GESTURES
 from .landmarks import HandTracker
@@ -284,46 +280,25 @@ def run_preview(
                         stationary_wrist = wrist_is_stationary(
                             sequence, config.stationary_wrist_threshold
                         )
-                        rightward_motion = wrist_moving_right(sequence, config.right_motion_min_displacement)
-                        upward_motion, strong_upward_motion = False, False
-                        if label == Gesture.SWIPE_UP:
-                            upward_motion, strong_upward_motion = wrist_up_motion(
-                                sequence, config.up_motion_min_displacement, config.sample_rate_hz,
-                                check_steady=config.up_motion_confidence_threshold is not None,
-                            )
-                        zoom_motion, steady_finger_spread = False, False
-                        if label in ZOOM_GESTURES:
-                            zoom_motion, steady_finger_spread = zoom_finger_motion(
-                                sequence, spreading=label == Gesture.ZOOM_IN,
-                            )
-                        recent_gesture_motion = ((startup_window or config.gesture_switch_stable_ms is not None)
-                                                 and has_recent_gesture_motion(sequence, label, config.sample_rate_hz))
+                        motion = dict.fromkeys((
+                            "rightward_motion", "upward_motion", "strong_upward_motion",
+                            "zoom_motion", "steady_finger_spread", "recent_gesture_motion",
+                            "clear_horizontal_motion", "throw_motion_supported", "horizontal_flick", "vertical_flick",
+                        ), False)
+                        motion["zoom_fingers_still"] = None
+                        motion.update(_prediction_motion(sequence, label, config, startup_window=startup_window))
                         startup_rejected = startup_window and not gate.allows_startup_prediction(
-                            label, confidence, recent_gesture_motion,
+                            label, confidence, motion["recent_gesture_motion"],
                         )
-                        clear_horizontal_motion = clear_horizontal_wrist_motion(
-                            sequence, label, config.sample_rate_hz, config.horizontal_after_up_min_displacement,
-                        )
-                        throw_motion_supported = config.throw_motion_assist and throw_motion_support(
-                            sequence, label, config.sample_rate_hz,
-                        )
-                        horizontal_flick = config.throw_motion_assist and horizontal_throw_flick(
-                            sequence, label, config.sample_rate_hz,
-                        )
-                        vertical_flick = config.throw_motion_assist and vertical_throw_flick(
-                            sequence, label, config.sample_rate_hz,
-                        )
-                        fingers_still = None
-                        if config.zoom_rearm_hold_ms is not None:
-                            fingers_still = zoom_fingers_still(sequence, config.sample_rate_hz)
                         aperture_zoom = None
                         if (not startup_window and label == Gesture.BACKGROUND
                                 and gate.aperture_zoom_expected(frame.timestamp_ms) is not None):
                             aperture_zoom = zoom_aperture_gesture(sequence, config.sample_rate_hz)
                         show_background = startup_rejected or (
-                            not zoom_motion if label in ZOOM_GESTURES else
-                            (stationary_wrist and not (throw_motion_supported or horizontal_flick or vertical_flick))
-                            or gate.rejects_up_motion(label, upward_motion or vertical_flick)
+                            not motion["zoom_motion"] if label in ZOOM_GESTURES else
+                            (stationary_wrist and not (
+                                motion["throw_motion_supported"] or motion["horizontal_flick"] or motion["vertical_flick"]
+                            )) or gate.rejects_up_motion(label, motion["upward_motion"] or motion["vertical_flick"])
                         )
                         decision = Gesture.BACKGROUND if show_background else label
                         prediction = {
@@ -332,17 +307,7 @@ def run_preview(
                             "decision": decision.name,
                             "startup_window": startup_window,
                             "stationary_wrist": stationary_wrist,
-                            "rightward_motion": rightward_motion,
-                            "upward_motion": upward_motion,
-                            "strong_upward_motion": strong_upward_motion,
-                            "zoom_motion": zoom_motion,
-                            "steady_finger_spread": steady_finger_spread,
-                            "recent_gesture_motion": recent_gesture_motion,
-                            "clear_horizontal_motion": clear_horizontal_motion,
-                            "throw_motion_supported": throw_motion_supported,
-                            "horizontal_flick": horizontal_flick,
-                            "vertical_flick": vertical_flick,
-                            "zoom_fingers_still": fingers_still,
+                            **motion,
                         }
                         if aperture_zoom is not None:
                             prediction["aperture_zoom"] = aperture_zoom.name
@@ -350,20 +315,11 @@ def run_preview(
                         if control_enabled or event_log is not None or config.zoom_rearm_hold_ms is not None:
                             confirmed = gate.update(
                                 label, confidence, frame.timestamp_ms,
-                                stationary_wrist=stationary_wrist, rightward_motion=rightward_motion,
-                                upward_motion=upward_motion,
-                                strong_upward_motion=strong_upward_motion,
-                                zoom_motion=zoom_motion,
-                                steady_finger_spread=steady_finger_spread,
-                                recent_gesture_motion=recent_gesture_motion,
-                                zoom_fingers_still=fingers_still,
+                                stationary_wrist=stationary_wrist,
                                 aperture_zoom=aperture_zoom,
-                                clear_horizontal_motion=clear_horizontal_motion,
-                                throw_motion_supported=throw_motion_supported,
-                                horizontal_flick=horizontal_flick,
-                                vertical_flick=vertical_flick,
                                 down_return=down_return,
                                 startup_window=startup_window,
+                                **motion,
                             )
                         prediction["zoom_reverse_needs_hold"] = gate.zoom_reverse_needs_hold(label)
                         preview_label = label
