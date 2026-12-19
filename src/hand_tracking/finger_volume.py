@@ -21,6 +21,8 @@ MAX_PINCH_FROM_UNCONFIRMED_SPREAD_MS = 180
 MAX_WRIST_TRAVEL = 0.040
 MAX_OTHER_FINGER_MOTION_RATIO = 0.55
 MAX_PINCH_OTHER_FINGER_MOTION_RATIO = 0.48
+MIN_OUTER_FINGER_FOLD = 0.24
+OUTER_FINGER_FOLD_FRACTION = 0.40
 MAX_PINCHED_MIDDLE_GAP = 0.46
 RING_EXTENSION = 0.96
 COMPACT_SPREAD_MOVEMENT_MS = 200
@@ -35,6 +37,7 @@ class FingerSample:
     wrist_x: float
     wrist_y: float
     fingertips: np.ndarray
+    outer_finger_reach: float
 
     @property
     def aperture(self) -> float:
@@ -89,10 +92,12 @@ class FingerVolumeStream:
             self.reset()
             previous = None
 
+        points = vector[:42].reshape(21, 2)
+        outer_finger_reach = float(np.linalg.norm(points[[16, 20]] - points[[13, 17]], axis=1).sum())
         sample = FingerSample(timestamp_ms, hypot(vector[16] - vector[8], vector[17] - vector[9]),
                               hypot(vector[24] - vector[8], vector[25] - vector[9]),
                               float(vector[-2]), float(vector[-1]),
-                              vector[:42].reshape(21, 2)[[4, 8, 12, 16, 20]])
+                              points[[4, 8, 12, 16, 20]], outer_finger_reach)
         pose = 0
         still_pinched = self._pose == -1 and sample.index_gap <= 0.32 and sample.aperture <= 0.43
         still_spread = self._pose == 1 and sample.index_gap >= 1.12 and sample.aperture >= 1.00
@@ -152,6 +157,12 @@ class FingerVolumeStream:
             self._transition = None
             return None
         if direction < 0 and sample.middle_gap > MAX_PINCHED_MIDDLE_GAP:
+            return None
+        if direction < 0 and origin.outer_finger_reach - sample.outer_finger_reach >= max(
+            MIN_OUTER_FINGER_FOLD, OUTER_FINGER_FOLD_FRACTION * origin.outer_finger_reach,
+        ):
+            # Closing the whole hand can resemble a pinch even with a steady wrist.
+            self._transition = None
             return None
         # A gradual spread can accumulate fingertip jitter along a longer path.
         # Require a steadier wrist for that case.

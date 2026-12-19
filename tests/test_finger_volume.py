@@ -119,3 +119,19 @@ class FingerVolumeTests(unittest.TestCase):
                     if (gesture := stream.push(1300 + index * 50, vector)) is not None:
                         results.append(gesture)
                 self.assertEqual(results, [Gesture.ZOOM_OUT] if confirmed_spread else [])
+
+    def test_pinch_rejects_folding_the_outer_fingers_while_keeps_isolated_pinches(self):
+        for fold, expected in ((0.0, [Gesture.ZOOM_OUT]), (1.0, [])):
+            with self.subTest(fold=fold):
+                stream = FingerVolumeStream()
+                distances = (1.45, 1.45, 1.45, 1.45, 0.9, 0.5, 0.15, 0.15, 0.15)
+                gestures = []
+                for index, distance in enumerate(distances):
+                    vector = _pose(distance)
+                    vector[26] = 0.65
+                    travel = (1.45 - distance) / 1.30
+                    vector[32] = 1.10 - (0.06 + 0.21 * fold) * travel
+                    vector[40] = 0.22 - (0.02 + 0.05 * fold) * travel
+                    if (gesture := stream.push(index * 50, vector)) is not None:
+                        gestures.append(gesture)
+                self.assertEqual(gestures, expected)
