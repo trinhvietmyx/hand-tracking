@@ -11,7 +11,7 @@
 ## Global constraints
 
 - Source IDs 12 (`ZIN`) and 13 (`ZOT`) map to new class IDs 5 and 6. Mirroring leaves these IDs unchanged. The existing four directions keep their action mapping.
-- Put the prepared arrays, checkpoints, training logs, and large temporary files in `D:/DataApp/DevCache/hand-tracking/ipn-hands-zoom7`. Keep runtime control off on startup.
+- Put the prepared arrays, checkpoints, training logs, and large temporary files in `experiments/local-artifacts/ipn-hands-zoom7`. Keep runtime control off on startup.
 - Keep the original official test people and the same seed-42 validation split by person. Use train and validation for training and checkpoint selection.
 
 ## Tasks

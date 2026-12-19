@@ -48,20 +48,15 @@ Cần **Git**, **PowerShell** và **Python 3.11**. Gói Python hỗ trợ 3.11�
 git clone https://github.com/trinhvietmyx/hand-tracking.git
 cd hand-tracking
 
-$devCache = 'D:\DataApp\DevCache'
-$venvPath = Join-Path $devCache 'CodexData\python-envs\hand-tracking'
-$env:PIP_CACHE_DIR = Join-Path $devCache 'CodexData\pip-cache'
-$env:TEMP = Join-Path $devCache 'hand-tracking-tmp'
+$projectRoot = (Get-Location).Path
+$env:PIP_CACHE_DIR = Join-Path $projectRoot '.cache\pip'
+$env:TEMP = Join-Path $projectRoot '.cache\tmp'
 $env:TMP = $env:TEMP
-$env:MPLCONFIGDIR = Join-Path $devCache 'Matplotlib\hand-tracking'
-$setupDirs = @((Split-Path $venvPath), $env:PIP_CACHE_DIR, $env:TEMP, $env:MPLCONFIGDIR)
-New-Item -ItemType Directory -Path $setupDirs -Force | Out-Null
+$env:MPLCONFIGDIR = Join-Path $projectRoot '.cache\matplotlib'
+New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
 
 if (-not (Test-Path -LiteralPath '.\.venv')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $venvPath 'Scripts\python.exe'))) {
-        py -3.11 -m venv $venvPath
-    }
-    New-Item -ItemType Junction -Path '.\.venv' -Target $venvPath | Out-Null
+    py -3.11 -m venv .venv
 }
 .\.venv\Scripts\python.exe -m pip install -e ".[app,research]"
 ```
@@ -91,7 +86,7 @@ if (-not (Test-Path -LiteralPath $taskPath -PathType Leaf)) {
 
 Chạy `.\run.bat` để mở menu. Mục **1** nhận diện cử chỉ và ghi log JSONL, mục **2** xem trước camera, mục **3** chạy kiểm thử. Menu và CLI mặc định dùng [cấu hình IPN HandS 7 lớp](configs/ipn_hands_stream7.json).
 
-Chế độ `run` cần tệp `.task`, checkpoint LSTM tại `checkpoint_path` và `manifest.json` trong `processed_dir`. Dùng checkpoint đi cùng manifest đã tạo khi huấn luyện vì loader kiểm tra SHA-256 của manifest. Với cấu hình mặc định, hai tệp này nằm ở `candidate/model.pt` và `processed/manifest.json` dưới `D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/`. [Vị trí và cách chọn checkpoint](docs/research/CHECKPOINTS.md)
+Chế độ `run` cần tệp `.task`, checkpoint LSTM tại `checkpoint_path` và `manifest.json` trong `processed_dir`. Dùng checkpoint đi cùng manifest đã tạo khi huấn luyện vì loader kiểm tra SHA-256 của manifest. Với cấu hình mặc định, hai tệp này nằm ở `candidate/model.pt` và `processed/manifest.json` dưới `experiments/local-artifacts/ipn-hands-stream7/`. [Vị trí và cách chọn checkpoint](docs/research/CHECKPOINTS.md)
 
 Nếu máy dùng đường dẫn khác, sao chép preset thành `configs/ipn_hands.local.json`, chỉnh các đường dẫn rồi truyền tệp đó qua `--config`.
 
@@ -161,7 +156,7 @@ tests/               Kiểm thử unittest và fixture mô phỏng
 notebooks/           Phân tích và trình bày thực nghiệm
 docs/                Hướng dẫn, quyết định kỹ thuật và hồ sơ nghiên cứu
 data/                Dữ liệu, checkpoint và model MediaPipe cục bộ
-experiments/         Kết quả chạy và log JSONL
+experiments/         Kết quả chạy, log JSONL và các tệp Stream7 trong local-artifacts/
 ```
 
 Mô hình và dữ liệu chạy thực tế được giữ cục bộ. Xem [sơ đồ dữ liệu đầy đủ](docs/PROJECT_STRUCTURE.md) và [quy ước phát triển](CLAUDE.md).
@@ -196,7 +191,7 @@ Ba ZIP nguồn được kiểm tra checksum trước khi tạo các split NPZ. E
 ```powershell
 $ipnConfig = "configs/ipn_hands_stream7.json"
 .\run.bat --config $ipnConfig dataset-check --split validation
-$reportPath = "D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/runtime_validation_tai_lap.json"
+$reportPath = "experiments/local-artifacts/ipn-hands-stream7/runtime_validation_tai_lap.json"
 .\.venv\Scripts\python.exe scripts/evaluate_ipn_runtime_gate.py --config $ipnConfig --thresholds 0.99 --output $reportPath
 ```
 

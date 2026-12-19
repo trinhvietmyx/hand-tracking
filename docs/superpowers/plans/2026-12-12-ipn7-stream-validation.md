@@ -6,7 +6,7 @@
 
 **Tech stack:** NumPy, PyTorch, MediaPipe Hands landmarks, Windows launcher.
 
-**Constraints:** Hold input width, sequence length, split by person, and class IDs fixed. Keep Control OFF on startup. Put generated data, logs, and checkpoints under `D:/DataApp/DevCache/hand-tracking`. Record uncertainty where only offline replay is available.
+**Constraints:** Hold input width, sequence length, split by person, and class IDs fixed. Keep Control OFF on startup. Put generated data, logs, and checkpoints under `experiments/local-artifacts`. Record uncertainty where only offline replay is available.
 
 - [x] Add regressions for causal training endpoints and distinguishing repeated confirmations from wrong-direction events. Confirm failure before changing the implementation.
 - [x] Add opt-in causal training windows on the train split only. Build the new dataset and compare validation endpoint IDs and labels with the baseline. Retain weighting, mirror augmentation, and the one-layer hidden-32 model. Train three seeds and select by validation Macro-F1 using the existing trainer.

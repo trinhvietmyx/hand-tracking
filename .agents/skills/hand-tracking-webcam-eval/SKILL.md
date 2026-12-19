@@ -15,11 +15,11 @@ Chạy lệnh từ thư mục gốc repo. Dùng [quy trình thử webcam IPN 7 l
 
 ## Thu phiên mới và chấm điểm
 
-1. Kiểm tra cấu hình và các tệp mô hình bằng `.\run.bat --config $config check`. Với mô hình chính, chọn mục **1** trong `run.bat` và lấy đường dẫn JSONL in ra. Với cấu hình chỉ định qua dòng lệnh, đặt `$log` thành đường dẫn JSONL mới dưới `D:\DataApp\DevCache\hand-tracking\webcam-ipn7` và chạy `.\run.bat --config $config run --evaluation-log $log`. Giữ **Control OFF** suốt phiên.
+1. Kiểm tra cấu hình và các tệp mô hình bằng `.\run.bat --config $config check`. Với mô hình chính, chọn mục **1** trong `run.bat` và lấy đường dẫn JSONL in ra. Với cấu hình chỉ định qua dòng lệnh, đặt `$log` thành đường dẫn JSONL mới dưới `experiments/ipn_hands/webcam-ipn7` và chạy `.\run.bat --config $config run --evaluation-log $log`. Giữ **Control OFF** suốt phiên.
 2. Khi cửa sổ camera đã có khung hình, đặt `$log` trong PowerShell thứ hai trên cùng máy thành đường dẫn log đang ghi. Tạo CSV và báo cáo riêng theo phiên. Người thử làm động tác và bấm Enter tại hai mốc của từng lượt theo hướng dẫn của `mark`.
 
    ```powershell
-   $root = 'D:\DataApp\DevCache\hand-tracking\webcam-ipn7'
+   $root = 'experiments/ipn_hands/webcam-ipn7'
    New-Item -ItemType Directory -Path $root -Force | Out-Null
    $id = [IO.Path]::GetFileNameWithoutExtension($log)
    $markers = Join-Path $root "$id-trials.csv"

@@ -10,7 +10,7 @@ Thí nghiệm đầu tiên khảo sát tác động của ngưỡng confidence �
 - **Train:** 150 clip, 30 mỗi lớp, từ hai phiên `pilot_01` và `train_02`. Dùng khi thực hiện thí nghiệm huấn luyện mới.
 - **Validation:** dùng đủ **50 clip của `val_01`**, 10 mỗi lớp. Giữ thứ tự từ manifest, đọc bằng `load_split(config, "validation")`. Dropdown chọn clip chỉ đổi phần minh họa. Các chỉ số so sánh vẫn lấy toàn bộ batch.
 - **Test:** 50 clip của `test_01`. Báo cáo đã lưu ghi 40/50 clip đúng theo `argmax`. Con số này thuộc lượt đánh giá trước. Khi thiết kế ngưỡng, chỉ tải validation. Nếu cải tiến theo các lỗi đã xem trên test, cần một tập kiểm tra độc lập để báo cáo cuối.
-- **Checkpoint:** `D:/DataApp/DevCache/hand-tracking/local-collection/model.pt` sau khi huấn luyện lại, tải bằng `load_gesture_model()` trên CPU. Kiểm tra đầu vào **`[50, 30, 44]`**, 50 `clip_id` khác nhau và nhãn theo thứ tự `CLASS_NAMES`. Chụp lại dấu vết batch và SHA-256 của checkpoint để so sánh có thể kiểm tra lại.
+- **Checkpoint:** `experiments/local-artifacts/local-collection/model.pt` sau khi huấn luyện lại, tải bằng `load_gesture_model()` trên CPU. Kiểm tra đầu vào **`[50, 30, 44]`**, 50 `clip_id` khác nhau và nhãn theo thứ tự `CLASS_NAMES`. Chụp lại dấu vết batch và SHA-256 của checkpoint để so sánh có thể kiểm tra lại.
 
 Kiểm tra đầu vào đã xác nhận AVI và NPZ được manifest tham chiếu đều có mặt, các phiên tách biệt giữa ba split, batch validation có đúng shape và checkpoint tải thành công ở epoch 23. Số liệu so sánh ngưỡng sẽ được tạo ở bước chạy thực nghiệm. [Bộ đọc dữ liệu](../../src/hand_tracking/dataset.py) · [Bộ tải checkpoint](../../src/hand_tracking/model.py) · [Thông tin dữ liệu](../data/DATASET_GUIDE.md)
 

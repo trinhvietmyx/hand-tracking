@@ -7,11 +7,11 @@ Phiên thử sơ bộ gồm **60 lượt**, chia đều cho bốn hướng Throw
 Mở [run.bat](../../run.bat) và chọn **1** để chạy mô hình IPN HandS 7 lớp. Menu in đường dẫn JSONL của phiên thử.
 
 1. Giữ **Control OFF** trong toàn bộ phiên. Đợi cửa sổ camera hiện, đưa một tay vào khung hình rồi mở PowerShell thứ hai từ thư mục dự án.
-2. Dán đường dẫn log của phiên vào biến `$log`. Chạy các lệnh sau để tự đánh dấu và lưu CSV riêng trên ổ D.
+2. Dán đường dẫn log của phiên vào biến `$log`. Chạy các lệnh sau để tự đánh dấu và lưu CSV riêng trong dự án.
 
 ```powershell
-$log = 'D:\duong-dan\ipn_stream7_123_456.jsonl'
-$root = 'D:\DataApp\DevCache\hand-tracking\webcam-ipn7'
+$log = 'experiments/ipn_hands/realtime/ipn_stream7_123_456.jsonl'
+$root = 'experiments/ipn_hands/webcam-ipn7'
 $id = [IO.Path]::GetFileNameWithoutExtension($log)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $markers = Join-Path $root "$id-trials.csv"

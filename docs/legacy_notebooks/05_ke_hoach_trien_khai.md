@@ -15,7 +15,7 @@
 
 ## 1. Phạm vi áp dụng
 
-- Dùng `val_01`, đủ **50 clip, 10 clip mỗi nhãn**, với đặc trưng `[50, 30, 44]`, checkpoint `D:/DataApp/DevCache/hand-tracking/local-collection/model.pt` và thứ tự nhãn `CLASS_NAMES`. Hai ngưỡng lấy điểm từ một lần suy luận trên CPU. A đọc từ `confidence_threshold` của cấu hình hiện tại là **0,80**. B ban đầu bằng A và nhận giá trị **0,01–1,00** theo bước **0,01**.
+- Dùng `val_01`, đủ **50 clip, 10 clip mỗi nhãn**, với đặc trưng `[50, 30, 44]`, checkpoint `experiments/local-artifacts/local-collection/model.pt` và thứ tự nhãn `CLASS_NAMES`. Hai ngưỡng lấy điểm từ một lần suy luận trên CPU. A đọc từ `confidence_threshold` của cấu hình hiện tại là **0,80**. B ban đầu bằng A và nhận giá trị **0,01–1,00** theo bước **0,01**.
 - Tái sử dụng `load_config()`, `load_split()`, `load_gesture_model()`, `extract_features()` và `SequenceBuffer`. Notebook thực nghiệm có đường chạy từ kernel mới bằng các ô code. Cài `ipywidgets` khi triển khai giao diện. [Mã nguồn hiện tại](../../src/hand_tracking)
 - Kết quả A/B được lưu khi bấm **Lưu kết quả** hoặc bật cờ lưu trong ô 11. Ô 10 khảo sát nhiều ngưỡng và ô 11 ghi file đặt cờ `False` mặc định.
 - Điều khiển webcam trình diễn qua ứng dụng desktop hiện có. Huấn luyện lại, điều chỉnh `GestureGate` và đánh giá theo người mới là các thí nghiệm tiếp theo. Báo cáo test hiện có chỉ xuất hiện như mốc lịch sử trong phần giải thích.

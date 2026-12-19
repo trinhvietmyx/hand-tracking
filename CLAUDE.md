@@ -25,7 +25,7 @@
 ## Giới hạn thay đổi
 
 - Dùng hàm và module hiện có trước. Giữ wrapper chuyển tiếp khi nó phục vụ tương thích. Tránh layer chỉ có một triển khai, cờ cấu hình suy đoán hoặc dependency mới cho việc có thể làm gọn bằng stack hiện tại.
-- Giữ model, dataset, venv, cache, build, log, dữ liệu người dùng và kết quả thực nghiệm phát sinh ngoài Git. Đặt cache, môi trường, model, bản build và tệp tạm lớn dưới `D:\DataApp\DevCache`. Giữ riêng tư liệu được dẫn trong tài liệu cùng thông tin nguồn.
+- Giữ model, dataset, venv, cache, build, log, dữ liệu người dùng và kết quả thực nghiệm phát sinh ngoài Git. Lưu các tệp phát sinh trong thư mục dự án. Giữ riêng tư liệu được dẫn trong tài liệu cùng thông tin nguồn.
 - Giữ artifact lịch sử, backup và đường đọc dữ liệu cũ khi chưa có yêu cầu loại bỏ. Khi thử giao thức hoặc mô hình mới, dùng thư mục đầu ra mới. Chọn mô hình và ngưỡng trên validation theo kế hoạch thực nghiệm.
 - Chạy `.\run.bat test` sau khi sửa code. Dùng thêm kiểm tra CLI, replay hoặc webcam mô phỏng theo bề mặt bị ảnh hưởng. Với parser, kiểm tra cả dữ liệu cũ và lỗi trả về. Với gate, đối chiếu thời điểm xác nhận, nguồn tín hiệu và sự kiện JSONL.
 
