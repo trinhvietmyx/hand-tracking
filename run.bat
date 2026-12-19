@@ -10,6 +10,18 @@ set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
 set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
 set "STREAM_CONFIG=configs/ipn_hands_stream7.json"
 
+set "PIP_CACHE_DIR=%~dp0.cache\pip"
+set "UV_CACHE_DIR=%~dp0.cache\uv"
+set "HF_HUB_CACHE=%~dp0.cache\huggingface\hub"
+set "HF_DATASETS_CACHE=%~dp0.cache\huggingface\datasets"
+set "MPLCONFIGDIR=%~dp0.cache\matplotlib"
+set "TORCHINDUCTOR_CACHE_DIR=%~dp0.cache\torchinductor"
+set "TEMP=%~dp0.cache\tmp"
+set "TMP=%TEMP%"
+if not exist "%TEMP%\" (
+    mkdir "%TEMP%" || (popd & exit /b 1)
+)
+
 if not exist "%PYTHON_EXE%" (
     echo [ERROR] Khong tim thay Python tai: "%PYTHON_EXE%"
     echo Chay cac lenh sau trong thu muc du an:

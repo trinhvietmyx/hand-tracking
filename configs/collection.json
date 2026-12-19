@@ -21,6 +21,6 @@
   "raw_dir": "data/legacy/raw",
   "processed_dir": "data/legacy/processed",
   "output_dir": "experiments/legacy",
-  "checkpoint_path": "D:/DataApp/DevCache/hand-tracking/local-collection/model.pt",
+  "checkpoint_path": "experiments/local-artifacts/local-collection/model.pt",
   "landmarker_path": "data/models/hand_landmarker/hand_landmarker.task"
 }

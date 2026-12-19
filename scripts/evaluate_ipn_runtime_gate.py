@@ -22,7 +22,7 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--output", type=Path,
-        default=Path("D:/DataApp/DevCache/hand-tracking/ipn-hands-stream7/runtime_validation.json"),
+        default=Path(__file__).resolve().parents[1] / "experiments/local-artifacts/ipn-hands-stream7/runtime_validation.json",
         help="New report path; an existing report is never overwritten.",
     )
     args = parser.parse_args(argv)
