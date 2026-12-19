@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from hand_tracking.config import load_config
+from hand_tracking.labels import Gesture
 from hand_tracking.runtime_replay import (
     always_background_metrics,
     replay_gate_stream,
@@ -152,6 +153,109 @@ class GateReplayTests(unittest.TestCase):
                 confirmed = replay_gate_stream(burst, config)
                 self.assertEqual([(r["timestamp_ms"], r["gesture"]) for r in confirmed], [(50, label)])
 
+    def test_horizontal_stroke_requires_fresh_evidence_and_blocks_return(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        for first, reverse in ((Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT),
+                               (Gesture.SWIPE_RIGHT, Gesture.SWIPE_LEFT)):
+            def stroke(t, direction):
+                return dict(timestamp_ms=t, prediction=direction.name,
+                            confidence=0.86, horizontal_stroke=direction)
+
+            pair = [stroke(0, first), stroke(50, first)]
+            self.assertEqual(replay_gate_stream(pair, replace(config, throw_motion_assist=False)), [])
+            self.assertEqual(replay_gate_stream([dict(x, confidence=0.6) for x in pair], config), [])
+            self.assertEqual(replay_gate_stream([dict(x, startup_window=True) for x in pair], config), [])
+            self.assertEqual(replay_gate_stream([pair[0], {"timestamp_ms": 30, "reset": True}, pair[1]], config), [])
+            steps = pair + [stroke(t, reverse) for t in (700, 750, 800, 850)]
+            steps += [dict(timestamp_ms=900, prediction="BACKGROUND", confidence=0.999),
+                      stroke(1200, reverse), stroke(1250, reverse)]
+            result = replay_gate_stream(steps, config)
+            self.assertEqual([(r["timestamp_ms"], r["gesture"]) for r in result],
+                             [(50, first.name), (1250, reverse.name)])
+
+    def test_horizontal_return_requires_rest_or_directional_flick(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        for first, reverse in ((Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT),
+                               (Gesture.SWIPE_RIGHT, Gesture.SWIPE_LEFT)):
+            def stroke(t, direction, flick=False):
+                return dict(timestamp_ms=t, prediction=direction.name, confidence=0.86,
+                            horizontal_stroke=direction, horizontal_hand_still=False,
+                            horizontal_flick=flick)
+
+            initial = [stroke(t, first) for t in (0, 50)]
+            returning = [stroke(t, reverse) for t in (850, 900, 950)]
+            self.assertEqual([r["gesture"] for r in replay_gate_stream(initial + returning, config)],
+                             [first.name])
+            rest = [dict(timestamp_ms=t, prediction="BACKGROUND", confidence=0.8,
+                         horizontal_hand_still=True) for t in (1000, 1100, 1200)]
+            fresh = [stroke(t, reverse) for t in (1350, 1400)]
+            self.assertEqual([r["gesture"] for r in replay_gate_stream(initial + returning + rest + fresh, config)],
+                             [first.name, reverse.name])
+            flick = [stroke(t, reverse, flick=True) for t in (850, 900)]
+            self.assertEqual([r["gesture"] for r in replay_gate_stream(initial + flick, config)],
+                             [first.name, reverse.name])
+
+    def test_compact_horizontal_turn_supports_moderate_model_score_only_with_geometry(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        for direction in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
+            with self.subTest(direction=direction):
+                pair = [dict(timestamp_ms=t, prediction=direction.name, confidence=0.58,
+                             horizontal_stroke=direction, horizontal_hand_still=False)
+                        for t in (0, 50)]
+                self.assertEqual(replay_gate_stream(pair, config), [])
+                turns = [dict(step, compact_horizontal_turn=True) for step in pair]
+                self.assertEqual([row["gesture"] for row in replay_gate_stream(turns, config)],
+                                 [direction.name])
+                weak = [dict(step, confidence=0.49) for step in turns]
+                self.assertEqual(replay_gate_stream(weak, config), [])
+
+    def test_right_flick_accepts_sustained_moderate_score_only_after_horizontal_release(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        right = [dict(timestamp_ms=t, prediction="SWIPE_RIGHT", confidence=score,
+                      horizontal_stroke=Gesture.SWIPE_RIGHT, horizontal_flick=True,
+                      horizontal_hand_still=False, throw_motion_supported=True)
+                 for t, score in ((1000, 0.466), (1063, 0.522))]
+        result = replay_gate_stream(right, config)
+        self.assertEqual([(r["timestamp_ms"], r["gesture"], r["source"]) for r in result],
+                         [(1063, "SWIPE_RIGHT", "horizontal_stroke")])
+        self.assertEqual(replay_gate_stream(right[:1], config), [])
+        for changes in (dict(horizontal_flick=False), dict(throw_motion_supported=False),
+                        dict(horizontal_hand_still=True), dict(horizontal_stroke=None),
+                        dict(confidence=0.44), dict(startup_window=True),
+                        dict(prediction="SWIPE_LEFT", horizontal_stroke=Gesture.SWIPE_LEFT)):
+            with self.subTest(changes=changes):
+                self.assertEqual(replay_gate_stream([dict(row, **changes) for row in right], config), [])
+
+        left = [dict(timestamp_ms=t, prediction="SWIPE_LEFT", confidence=0.86,
+                     horizontal_stroke=Gesture.SWIPE_LEFT, horizontal_hand_still=False)
+                for t in (0, 50)]
+        rest = [dict(timestamp_ms=t, prediction="BACKGROUND", confidence=0.99,
+                     horizontal_hand_still=True) for t in (400, 500, 600)]
+        self.assertEqual([r["gesture"] for r in replay_gate_stream(left + right, config)], ["SWIPE_LEFT"])
+        self.assertEqual([r["gesture"] for r in replay_gate_stream(left + rest + right, config)],
+                         ["SWIPE_LEFT", "SWIPE_RIGHT"])
+
+    def test_right_tracking_recovery_keeps_return_guard_and_other_labels(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        recovery = [dict(timestamp_ms=t, prediction="SWIPE_RIGHT", confidence=0.93,
+                         right_recovery_started_ms=700, startup_window=True,
+                         horizontal_hand_still=True) for t in (1350, 1400, 1450)]
+        result = replay_gate_stream(recovery, config)
+        self.assertEqual([(row["gesture"], row["source"], row["timestamp_ms"]) for row in result],
+                         [("SWIPE_RIGHT", "right_tracking_recovery", 1400)])
+        uninterrupted = [dict(row, right_recovery_started_ms=None) for row in recovery]
+        self.assertEqual(replay_gate_stream(uninterrupted, config), [])
+        self.assertEqual(replay_gate_stream([dict(row, confidence=0.89) for row in recovery], config), [])
+        self.assertEqual(replay_gate_stream([dict(row, prediction="SWIPE_LEFT") for row in recovery], config), [])
+        left = [dict(timestamp_ms=t, prediction="SWIPE_LEFT", confidence=0.995)
+                for t in (0, 50, 100)]
+        returning = [dict(row, horizontal_hand_still=False) for row in recovery]
+        self.assertEqual([row["gesture"] for row in replay_gate_stream(left + returning, config)],
+                         ["SWIPE_LEFT"])
+        too_early = [dict(row, right_recovery_started_ms=600) for row in recovery]
+        self.assertEqual([row["gesture"] for row in replay_gate_stream(left + too_early, config)],
+                         ["SWIPE_LEFT"])
+
     def test_strong_down_with_fresh_motion_can_follow_right_after_cooldown(self):
         config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
         right = [{"timestamp_ms": time, "prediction": "SWIPE_RIGHT", "confidence": 0.995,
@@ -220,6 +324,21 @@ class GateReplayTests(unittest.TestCase):
                 result = replay_gate_stream(first + returning + [new], config)
                 self.assertEqual([(r["timestamp_ms"], r["gesture"]) for r in result],
                                  [(100, "SWIPE_DOWN"), (1600, "SWIPE_DOWN")])
+
+    def test_down_flick_soon_after_up_needs_a_stronger_extension(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        up = [dict(timestamp_ms=t, prediction="SWIPE_UP", confidence=0.995, upward_motion=True)
+              for t in (0, 50, 100)]
+        down = dict(timestamp_ms=900, prediction="SWIPE_DOWN", confidence=0.89, down_flick=True)
+        self.assertEqual([r["gesture"] for r in replay_gate_stream(up + [down], config)], ["SWIPE_UP"])
+        for fresh in (dict(down, strong_down_flick=True), dict(down, timestamp_ms=1300)):
+            result = replay_gate_stream(up + [fresh], config)
+            self.assertEqual([(r["gesture"], r["source"]) for r in result],
+                             [("SWIPE_UP", "model"), ("SWIPE_DOWN", "down_flick")])
+        model_return = [dict(timestamp_ms=t, prediction="SWIPE_DOWN", confidence=0.995,
+                             vertical_flick=True, recent_gesture_motion=True)
+                        for t in (800, 850, 900, 950)]
+        self.assertEqual([r["gesture"] for r in replay_gate_stream(up + model_return, config)], ["SWIPE_UP"])
 
     def test_up_flick_repeats_only_after_release_with_fresh_extension(self):
         config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")

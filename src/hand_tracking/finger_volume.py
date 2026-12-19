@@ -14,6 +14,10 @@ END_HOLD_MS = 35
 MAX_TRANSITION_MS = 525
 MAX_OPENING_MS = 1550
 MIN_PINCH_MOVEMENT_MS = 90
+PINCH_AFTER_SPREAD_MS = 750
+MAX_RETURN_PINCH_MIDDLE_GAP = 0.38
+MAX_SPREAD_BEFORE_PINCH_MS = 5000
+MAX_PINCH_FROM_UNCONFIRMED_SPREAD_MS = 180
 MAX_WRIST_TRAVEL = 0.040
 MAX_OTHER_FINGER_MOTION_RATIO = 0.55
 MAX_PINCH_OTHER_FINGER_MOTION_RATIO = 0.48
@@ -46,6 +50,7 @@ class FingerTransition:
     max_x: float
     min_y: float
     max_y: float
+    from_unconfirmed_spread: bool = False
 
     def extend(self, sample: FingerSample, previous: FingerSample) -> None:
         self.travel += abs(sample.aperture - previous.aperture)
@@ -66,6 +71,7 @@ class FingerVolumeStream:
         self._pose = 0
         self._pose_since_ms = 0.0
         self._transition = None
+        self._last_spread_ms = float("-inf")
 
     def reset_for_control_toggle(self, timestamp_ms: float) -> None:
         # Keep a recent resting pose so a motion starting on the F8 frame can be seen.
@@ -107,11 +113,17 @@ class FingerVolumeStream:
             return None
         transition = self._transition
         timestamp = sample.timestamp_ms
+        starting_pinch = self._pose == 1 and pose != 1 and timestamp - self._pose_since_ms >= POSE_HOLD_MS
+        from_unconfirmed_spread = starting_pinch and transition is not None and transition.direction > 0
+        if from_unconfirmed_spread:
+            # The spread may have settled without confirming. A fresh pinch still has an origin.
+            transition = None
         if transition is None:
             if self._pose and pose != self._pose and timestamp - self._pose_since_ms >= POSE_HOLD_MS:
                 transition = FingerTransition(previous, -self._pose, 0.0,
                                               previous.wrist_x, previous.wrist_x,
-                                              previous.wrist_y, previous.wrist_y)
+                                              previous.wrist_y, previous.wrist_y,
+                                              from_unconfirmed_spread=from_unconfirmed_spread)
                 transition.extend(sample, previous)
                 self._transition = transition
             return None
@@ -120,11 +132,18 @@ class FingerVolumeStream:
         origin, direction = transition.origin, transition.direction
         opening_from_pinch = direction > 0 and origin.aperture <= 0.40
         time_limit = MAX_OPENING_MS if opening_from_pinch else MAX_TRANSITION_MS
+        if transition.from_unconfirmed_spread:
+            time_limit = MAX_PINCH_FROM_UNCONFIRMED_SPREAD_MS
         at_destination = pose == direction == self._pose
         motion_ms = (self._pose_since_ms if at_destination else timestamp) - origin.timestamp_ms
         wrist_travel = hypot(transition.max_x - transition.min_x, transition.max_y - transition.min_y)
         if (pose == -direction or motion_ms > time_limit or wrist_travel > MAX_WRIST_TRAVEL
                 or timestamp - origin.timestamp_ms > time_limit + END_HOLD_MS + MAX_FRAME_GAP_MS):
+            self._transition = None
+            return None
+        if (direction < 0 and pose == -1 and not at_destination
+                and origin.timestamp_ms - self._last_spread_ms < PINCH_AFTER_SPREAD_MS
+                and sample.middle_gap > MAX_RETURN_PINCH_MIDDLE_GAP):
             self._transition = None
             return None
         if not at_destination or timestamp - self._pose_since_ms < END_HOLD_MS:
@@ -147,7 +166,15 @@ class FingerVolumeStream:
             return None
         # Reject hand turns and whole-hand closing that move the other fingers as far.
         movement = np.linalg.norm(sample.fingertips - origin.fingertips, axis=1)
-        other_finger_limit = MAX_PINCH_OTHER_FINGER_MOTION_RATIO if direction < 0 else MAX_OTHER_FINGER_MOTION_RATIO
+        other_finger_limit = MAX_OTHER_FINGER_MOTION_RATIO
+        if direction < 0:
+            # Allow some adjacent finger movement after a confirmed spread and hold.
+            spread_age = origin.timestamp_ms - self._last_spread_ms
+            tight_pinch = (PINCH_AFTER_SPREAD_MS <= spread_age <= MAX_SPREAD_BEFORE_PINCH_MS
+                           and max(sample.index_gap, sample.middle_gap) <= 0.20
+                           and wrist_travel <= 0.020 and change >= 0.85 * transition.travel)
+            if not tight_pinch:
+                other_finger_limit = MAX_PINCH_OTHER_FINGER_MOTION_RATIO
         if movement[3:].mean() > other_finger_limit * movement[:3].mean():
             return None
         # A spread with the ring finger still extended is distinct from making or
@@ -160,4 +187,7 @@ class FingerVolumeStream:
         if not compact_spread and np.linalg.norm(spread.fingertips[3]) < RING_EXTENSION:
             return None
         self._transition = None
-        return Gesture.ZOOM_IN if direction > 0 else Gesture.ZOOM_OUT
+        if direction < 0:
+            return Gesture.ZOOM_OUT
+        self._last_spread_ms = timestamp
+        return Gesture.ZOOM_IN

@@ -148,7 +148,10 @@ class DownFlickStream:
             return False
         if timestamp_ms - self._extension_since < EXTENSION_HOLD_MS:
             return False
-        if pose.y - origin.y < max(DOWN_EXCURSION, 1.2 * abs(pose.x - origin.x), 0.66 * self._travel):
+        # A strong extension can settle below its first peak while still pointing down.
+        sustained = self._strong_since is not None and timestamp_ms - self._strong_since >= STRONG_EXTENSION_HOLD_MS
+        progress = 0.55 if sustained else 0.66
+        if pose.y - origin.y < max(DOWN_EXCURSION, 1.2 * abs(pose.x - origin.x), progress * self._travel):
             self.returning = True
             return False
         self._origin = None

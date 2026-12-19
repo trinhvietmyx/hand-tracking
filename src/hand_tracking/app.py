@@ -22,6 +22,7 @@ from .labels import Gesture, ZOOM_GESTURES
 from .landmarks import HandTracker
 from .preview import HAND_CONNECTIONS as HAND_CONNECTIONS
 from .preview import draw_preview, poll_key
+from .right_recovery import RightRecovery
 from .runtime_evaluation import RuntimeEventLog
 
 
@@ -160,6 +161,7 @@ def run_preview(
 
     finger_stream = FingerVolumeStream() if predict and config.finger_volume_stream else None
     down_stream = DownFlickStream() if predict and config.throw_motion_assist else None
+    right_recovery = RightRecovery() if down_stream is not None else None
     min_samples = (config.startup_min_samples or config.sequence_length) if predict else config.sequence_length
     buffer = SequenceBuffer(
         config.sequence_length, config.sample_rate_hz,
@@ -210,6 +212,8 @@ def run_preview(
                         finger_stream.reset_for_control_toggle(frame.timestamp_ms)
                     if down_stream is not None:
                         down_stream.reset()
+                    if right_recovery is not None:
+                        right_recovery.reset()
                     last_confirmed = "-"
                     footer = (
                         f"Control {control_status} | Now: Collecting samples... | "
@@ -252,6 +256,12 @@ def run_preview(
                         down_return = down_stream.returning
                         strong_down_flick = down_stream.strong
                 if predict:
+                    recovered_right_at = None
+                    if right_recovery is not None:
+                        if state == "invalid_landmarks":
+                            right_recovery.reset()
+                        else:
+                            recovered_right_at = right_recovery.push(frame.timestamp_ms, vector)
                     gate.observe_hand_presence(frame.timestamp_ms, no_hand=state == "no_hand")
                     model_prediction = None
                     confirmed = None
@@ -309,6 +319,8 @@ def run_preview(
                             "stationary_wrist": stationary_wrist,
                             **motion,
                         }
+                        if recovered_right_at is not None and label == Gesture.SWIPE_RIGHT:
+                            prediction["right_recovery_started_ms"] = recovered_right_at
                         if aperture_zoom is not None:
                             prediction["aperture_zoom"] = aperture_zoom.name
 
@@ -318,19 +330,26 @@ def run_preview(
                                 stationary_wrist=stationary_wrist,
                                 aperture_zoom=aperture_zoom,
                                 down_return=down_return,
+                                strong_down_flick=strong_down_flick,
                                 startup_window=startup_window,
+                                right_recovery_started_ms=prediction.get("right_recovery_started_ms"),
                                 **motion,
                             )
                         prediction["zoom_reverse_needs_hold"] = gate.zoom_reverse_needs_hold(label)
                         preview_label = label
                         if confirmed is not None:
-                            if gate.confirmed_from_aperture:
+                            if gate.confirmed_from_right_recovery:
+                                prediction["decision"] = confirmed.name
+                                confirmation_source = "right_tracking_recovery"
+                            elif gate.confirmed_from_stroke or gate.confirmed_from_aperture:
                                 preview_label = confirmed
                                 prediction["decision"] = confirmed.name
-                                confirmation_source = "aperture"
-                            else:
+                                confirmation_source = "horizontal_stroke" if gate.confirmed_from_stroke else "aperture"
+                            if label == confirmed:
                                 confirmation_confidence = float(confidence)
-                        if startup_rejected:
+                        if gate.confirmed_from_right_recovery and confirmed is not None:
+                            display_prediction = display_names[confirmed]
+                        elif startup_rejected:
                             display_prediction = "Collecting samples..."
                         elif config.zoom_rearm_hold_ms is not None and preview_label in ZOOM_GESTURES:
                             if confirmed == preview_label:

@@ -80,6 +80,56 @@ def clear_horizontal_wrist_motion(
     )
 
 
+def horizontal_stroke(sequence: np.ndarray, label: Gesture, sample_rate_hz: int) -> Gesture | None:
+    """Detect an open palm sweep or a finger turn agreeing with the classifier."""
+    recent = sequence[-(math.floor(0.350 * sample_rate_hz) + 1):]
+    if len(recent) < 5 or label not in (Gesture.BACKGROUND, Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
+        return None
+    wrist = recent[:, -2:]
+    dx, dy = wrist[-2:].mean(axis=0) - wrist[:2].mean(axis=0)
+    sweep = abs(dx) >= max(0.15, 2.5 * abs(dy))
+    if not sweep and label == Gesture.BACKGROUND:
+        return None
+    points = recent[:, :42].reshape(-1, 21, 2)
+    reach = points[:, [8, 12, 16, 20]] - points[:, [5, 9, 13, 17]]
+    end = reach[-2:].mean(axis=(0, 1))
+    if sweep and -end[1] >= max(0.70, abs(end[0])):
+        # Require sustained travel, not a tracking jump or a reversal.
+        steps = np.abs(np.diff(wrist[:, 0]))
+        direction = Gesture.SWIPE_RIGHT if dx > 0 else Gesture.SWIPE_LEFT
+        if (label in (Gesture.BACKGROUND, direction) and abs(dx) >= 0.78 * steps.sum()
+                and steps.max() <= 0.55 * abs(dx)):
+            return direction
+    if label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
+        sign = 1 if label == Gesture.SWIPE_RIGHT else -1
+        turn_x, turn_y = end - reach[:2].mean(axis=(0, 1))
+        if (sign * end[0] >= max(0.65, abs(end[1]))
+                and sign * turn_x >= max(0.80, 1.5 * abs(turn_y))):
+            return label
+    return None
+
+
+def compact_horizontal_turn(sequence: np.ndarray, gesture: Gesture, sample_rate_hz: int) -> bool:
+    """Check for a short, directed finger rotation when the wrist barely travels."""
+    if gesture not in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
+        return False
+    recent = sequence[-(math.floor(0.350 * sample_rate_hz) + 1):]
+    if len(recent) < 5:
+        return False
+    direction = -1 if gesture == Gesture.SWIPE_LEFT else 1
+    points = recent[:, :42].reshape(-1, 21, 2)
+    reach = (points[:, [8, 12, 16, 20]] - points[:, [5, 9, 13, 17]]).mean(axis=1)
+    end = reach[-2:].mean(axis=0)
+    end_x, end_y = end
+    turn_x, turn_y = end - reach[:2].mean(axis=0)
+    along = direction * turn_x
+    travel = np.abs(np.diff(reach[:, 0])).sum()
+    wrist_dx = recent[-2:, -2].mean() - recent[:2, -2].mean()
+    return bool(direction * end_x >= max(1.0, 1.8 * abs(end_y))
+                and along >= max(0.62, 1.8 * abs(turn_y), 0.73 * travel)
+                and direction * wrist_dx >= -0.075)
+
+
 def horizontal_throw_flick(sequence: np.ndarray, gesture: Gesture, sample_rate_hz: int) -> bool:
     """Look for a horizontal stroke that finishes with the fingers pointing along it."""
     recent = sequence[-(math.floor(0.450 * sample_rate_hz) + 1):]
@@ -102,6 +152,17 @@ def horizontal_throw_flick(sequence: np.ndarray, gesture: Gesture, sample_rate_h
         if direction * dx >= max(1.20, 1.5 * abs(dy), 0.70 * travel):
             return True
     return False
+
+
+def horizontal_hand_still(sequence: np.ndarray, sample_rate_hz: int) -> bool:
+    """Check for a quiet wrist and fingertips during the latest 200 ms."""
+    recent = sequence[-(math.floor(0.200 * sample_rate_hz) + 1):]
+    if len(recent) < 4:
+        return False
+    points = recent[:, :42].reshape(-1, 21, 2)
+    reach = points[:, [8, 12, 16, 20]].mean(axis=1) - points[:, [5, 9, 13, 17]].mean(axis=1)
+    return bool(np.max(np.ptp(recent[:, -2:], axis=0)) <= 0.015
+                and np.max(np.ptp(reach, axis=0)) <= 0.20)
 
 
 def throw_motion_support(sequence: np.ndarray, gesture: Gesture, sample_rate_hz: int) -> bool:
@@ -286,7 +347,7 @@ def has_recent_gesture_motion(sequence: np.ndarray, gesture: Gesture, sample_rat
 
 def _prediction_motion(
     sequence: np.ndarray, label: Gesture, config: ProjectConfig, *, startup_window: bool,
-) -> dict[str, bool]:
+) -> dict[str, bool | Gesture | None]:
     """Return motion signals that apply to the current prediction."""
     sample_rate = config.sample_rate_hz
     motion = {"rightward_motion": wrist_moving_right(sequence, config.right_motion_min_displacement)}
@@ -309,6 +370,16 @@ def _prediction_motion(
         motion["throw_motion_supported"] = throw_motion_support(sequence, label, sample_rate)
     if config.throw_motion_assist and label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
         motion["horizontal_flick"] = horizontal_throw_flick(sequence, label, sample_rate)
+    if config.throw_motion_assist:
+        motion["horizontal_hand_still"] = horizontal_hand_still(sequence, sample_rate)
+    if config.throw_motion_assist and not startup_window:
+        # The existing directional flick signal also supports low-confidence Throws.
+        stroke = label if motion.get("horizontal_flick", False) else horizontal_stroke(sequence, label, sample_rate)
+        if compact_horizontal_turn(sequence, label, sample_rate):
+            stroke = label
+            motion["compact_horizontal_turn"] = True
+        if stroke is not None:
+            motion["horizontal_stroke"] = stroke
     if config.throw_motion_assist and label in (Gesture.SWIPE_UP, Gesture.SWIPE_DOWN):
         motion["vertical_flick"] = vertical_throw_flick(sequence, label, sample_rate)
     if config.zoom_rearm_hold_ms is not None:

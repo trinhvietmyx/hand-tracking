@@ -9,11 +9,17 @@ RIGHT_THROW_ASSIST_CONFIDENCE = 0.86
 RIGHT_THROW_CONFIRM_CONFIDENCE = 0.95
 HORIZONTAL_FLICK_CONFIDENCE = 0.97
 HORIZONTAL_FLICK_STABLE_MS = 50
+HORIZONTAL_TURN_CONFIDENCE = 0.80
+COMPACT_HORIZONTAL_TURN_CONFIDENCE = 0.50
+RIGHT_FLICK_STROKE_CONFIDENCE = 0.45
+HORIZONTAL_RETURN_GUARD_MS = 2000
+HORIZONTAL_RELEASE_MS = 200
 DOWN_THROW_ASSIST_CONFIDENCE = 0.70
 VERTICAL_FLICK_CONFIDENCE = 0.91
 REARMED_DOWN_FLICK_CONFIDENCE = 0.94
 VERTICAL_FLICK_REPEAT_MS = 650
 DOWN_FLICK_MIN_INTERVAL_MS = 500
+DOWN_AFTER_UP_GUARD_MS = 1200
 DOWN_FLICK_REPEAT_WINDOW_MS = 3400
 DOWN_FLICK_CONFIDENCE = 0.53
 GESTURE_SWITCH_DELAY_MS = 350
@@ -39,6 +45,12 @@ class GestureGate:
 
     def reset(self) -> None:
         self._clear_candidate()
+        self._stroke = None
+        self._stroke_since_ms = 0.0
+        self._horizontal_released = True
+        self._horizontal_still_since_ms = None
+        self.confirmed_from_stroke = False
+        self.confirmed_from_right_recovery = False
         self._blocked_until_ms = None
         self._last_confirmed = None
         self._last_confirmed_at_ms = float("-inf")
@@ -126,6 +138,8 @@ class GestureGate:
         elapsed_ms = timestamp_ms - self._last_confirmed_at_ms
         if elapsed_ms < DOWN_FLICK_MIN_INTERVAL_MS:
             return None
+        if self._down_may_be_up_return(timestamp_ms, strong):
+            return None
         recent_down = self._last_confirmed == Gesture.SWIPE_DOWN and elapsed_ms <= DOWN_FLICK_REPEAT_WINDOW_MS
         model_agrees = (
             prediction is not None and prediction[0] == Gesture.SWIPE_DOWN
@@ -135,8 +149,17 @@ class GestureGate:
             return self._confirm(Gesture.SWIPE_DOWN, timestamp_ms)
         return None
 
+    def _down_may_be_up_return(self, timestamp_ms: float, strong_down_flick: bool) -> bool:
+        return (self._throw_motion_assist and self._last_confirmed == Gesture.SWIPE_UP
+                and timestamp_ms - self._last_confirmed_at_ms < DOWN_AFTER_UP_GUARD_MS
+                and not strong_down_flick)
+
     def _confirm(self, label: Gesture, timestamp_ms: float, *, from_aperture: bool = False,
                  horizontal_after_up: bool = False, right_assisted: bool = False) -> Gesture:
+        self._stroke = None
+        if label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
+            self._horizontal_released = False
+            self._horizontal_still_since_ms = None
         expected_zoom = self.aperture_zoom_expected(timestamp_ms)
         self._blocked_until_ms = timestamp_ms + self.config.cooldown_ms
         self._last_confirmed = label
@@ -240,6 +263,31 @@ class GestureGate:
                 and self._candidate_motion_count >= motion_predictions
                 and timestamp_ms - self._candidate_motion_at <= LATE_SWITCH_MOTION_GRACE_MS)
 
+    def _stroke_ready(self, stroke: Gesture | None, timestamp_ms: float) -> bool:
+        if stroke != self._stroke:
+            self._stroke = stroke
+            self._stroke_since_ms = timestamp_ms
+            return False
+        if stroke is None or timestamp_ms - self._stroke_since_ms < HORIZONTAL_FLICK_STABLE_MS:
+            return False
+        # A return that started during cooldown must not fire when cooldown expires.
+        if self._stroke_since_ms < self._last_confirmed_at_ms + self.config.cooldown_ms:
+            return False
+        if stroke == Gesture.SWIPE_RIGHT and self._right_release_pending:
+            return False
+        return (stroke != self._last_confirmed or self._blocked_until_ms is None
+                or self._horizontal_released)
+
+    def _observe_horizontal_release(self, hand_still: bool | None, timestamp_ms: float) -> None:
+        if self._horizontal_released:
+            return
+        if not hand_still:
+            self._horizontal_still_since_ms = None
+        elif self._horizontal_still_since_ms is None:
+            self._horizontal_still_since_ms = timestamp_ms
+        elif timestamp_ms - self._horizontal_still_since_ms >= HORIZONTAL_RELEASE_MS:
+            self._horizontal_released = True
+
     def update(
         self, label: Gesture | None, confidence: float, timestamp_ms: float,
         *, stationary_wrist: bool = False, rightward_motion: bool = False, upward_motion: bool = False,
@@ -248,7 +296,18 @@ class GestureGate:
         zoom_fingers_still: bool | None = None, aperture_zoom: Gesture | None = None,
         clear_horizontal_motion: bool = False, throw_motion_supported: bool = False, startup_window: bool = False,
         horizontal_flick: bool = False, vertical_flick: bool = False, down_return: bool = False,
+        strong_down_flick: bool = False,
+        horizontal_stroke: Gesture | None = None,
+        horizontal_hand_still: bool | None = None,
+        compact_horizontal_turn: bool = False,
+        right_recovery_started_ms: float | None = None,
     ) -> Gesture | None:
+        recovered_right = (
+            self._throw_motion_assist and label == Gesture.SWIPE_RIGHT
+            and self.config.right_motion_confidence_threshold <= confidence <= 1.0
+            and right_recovery_started_ms is not None
+            and right_recovery_started_ms >= self._last_confirmed_at_ms + self.config.cooldown_ms
+        )
         if startup_window:
             aperture_zoom = None
             if not self.allows_startup_prediction(label, confidence, recent_gesture_motion):
@@ -267,16 +326,57 @@ class GestureGate:
             self._throw_motion_assist and vertical_flick and VERTICAL_FLICK_CONFIDENCE <= confidence <= 1.0
             and label in (Gesture.SWIPE_UP, Gesture.SWIPE_DOWN)
         )
-        self._observe_right_release(label, rightward_motion or right_assisted, timestamp_ms)
+        self._observe_right_release(
+            label, rightward_motion or right_assisted or horizontal_stroke == Gesture.SWIPE_RIGHT, timestamp_ms,
+        )
         self._observe_vertical_release(
             label, not down_return and (down_assisted or vertical_assisted or upward_motion), timestamp_ms,
         )
         self._observe_zoom_hold(label, zoom_fingers_still, timestamp_ms)
         self.confirmed_from_aperture = False
         self.confirmed_horizontal_after_up = False
+        self.confirmed_from_stroke = False
+        self.confirmed_from_right_recovery = False
+        self._observe_horizontal_release(horizontal_hand_still, timestamp_ms)
+        # A recent opposite sweep can be the hand returning from the last Throw.
+        # Require a tracked rest or fingers pointing along a fresh horizontal flick.
+        horizontal_return_pending = (
+            self._throw_motion_assist and horizontal_hand_still is not None
+            and self._last_confirmed in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT)
+            and timestamp_ms - self._last_confirmed_at_ms < HORIZONTAL_RETURN_GUARD_MS
+            and not self._horizontal_released
+        )
+        returning = horizontal_return_pending and not horizontal_flick
+        if returning:
+            if horizontal_stroke != self._last_confirmed:
+                horizontal_stroke = None
+            if label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT) and label != self._last_confirmed:
+                self._clear_candidate()
+                self._stroke = None
+                return None
+        stroke_threshold = COMPACT_HORIZONTAL_TURN_CONFIDENCE if compact_horizontal_turn else HORIZONTAL_TURN_CONFIDENCE
+        if (label == Gesture.SWIPE_RIGHT and horizontal_flick and motion_assisted
+                and horizontal_hand_still is False and not horizontal_return_pending):
+            stroke_threshold = RIGHT_FLICK_STROKE_CONFIDENCE
+        model_agrees = label == horizontal_stroke and stroke_threshold <= confidence <= 1.0
+        if (not self._throw_motion_assist or startup_window or aperture_zoom is not None
+                or horizontal_stroke not in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT)
+                or (label != Gesture.BACKGROUND and not model_agrees)):
+            horizontal_stroke = None
+        if recovered_right and not returning and horizontal_stroke is None:
+            if self._stroke_ready(Gesture.SWIPE_RIGHT, timestamp_ms):
+                self.confirmed_from_right_recovery = True
+                return self._confirm(Gesture.SWIPE_RIGHT, timestamp_ms)
+        elif self._stroke_ready(horizontal_stroke, timestamp_ms):
+            self.confirmed_from_stroke = True
+            return self._confirm(horizontal_stroke, timestamp_ms)
         if (down_return and self._last_confirmed == Gesture.SWIPE_DOWN
                 and timestamp_ms - self._last_confirmed_at_ms <= DOWN_FLICK_REPEAT_WINDOW_MS
                 and label in (Gesture.SWIPE_DOWN, Gesture.SWIPE_UP)):
+            self._clear_candidate()
+            self._background_since_ms = None
+            return None
+        if label == Gesture.SWIPE_DOWN and self._down_may_be_up_return(timestamp_ms, strong_down_flick):
             self._clear_candidate()
             self._background_since_ms = None
             return None

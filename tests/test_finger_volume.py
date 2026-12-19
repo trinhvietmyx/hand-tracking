@@ -71,3 +71,51 @@ class FingerVolumeTests(unittest.TestCase):
             if (gesture := stream.push(index * 50, _pose(distance))) is not None
         ]
         self.assertEqual(results, [Gesture.ZOOM_IN, Gesture.ZOOM_OUT])
+
+    def test_pinch_can_start_from_a_held_spread_that_did_not_confirm(self):
+        for intermediate, expected in (((), [Gesture.ZOOM_OUT]), ((0.80, 0.65), [])):
+            with self.subTest(intermediate=intermediate):
+                stream = FingerVolumeStream()
+                opening = (0.1, 0.1, 0.1, 0.5, 0.9, 1.3, 1.4, 1.45, 1.45, 1.45)
+                distances = opening + (0.9, *intermediate, 0.5, 0.1, 0.1)
+                results = []
+                for index, distance in enumerate(distances):
+                    vector = _pose(distance)
+                    extension = min(1.0, distance - 0.1) if index < 6 else 1.0
+                    vector[[32, 40]] += extension
+                    if (gesture := stream.push(index * 50, vector)) is not None:
+                        results.append(gesture)
+                self.assertEqual(results, expected)
+
+    def test_early_return_blocks_an_uneven_pinch_but_allows_a_clear_reverse(self):
+        for middle_gap, target in ((0.55, []), (0.18, [Gesture.ZOOM_OUT])):
+            with self.subTest(middle_gap=middle_gap):
+                stream = FingerVolumeStream()
+                opening = (0.1, 0.1, 0.1, 0.45, 0.9, 1.30, 1.45, 1.45, 1.45, 1.45)
+                results = [gesture for index, distance in enumerate(opening)
+                           if (gesture := stream.push(index * 50, _pose(distance))) is not None]
+                self.assertEqual(results, [Gesture.ZOOM_IN])
+
+                for time, distance, middle in ((500, 0.82, 0.83), (550, 0.45, 0.70),
+                                               (600, 0.15, middle_gap), (650, 0.10, 0.19)):
+                    vector = _pose(distance)
+                    vector[24] = middle
+                    gesture = stream.push(time, vector)
+                    if gesture is not None:
+                        results.append(gesture)
+                self.assertEqual(results[1:], target)
+
+    def test_tight_pinch_allows_moderate_adjacent_movement_after_a_confirmed_spread(self):
+        for confirmed_spread in (True, False):
+            with self.subTest(confirmed_spread=confirmed_spread):
+                stream = FingerVolumeStream()
+                opening = (0.1, 0.1, 0.1, 0.5, 0.9, 1.3, 1.45, 1.45) if confirmed_spread else (1.45,) * 8
+                for index, distance in enumerate(opening + (1.45,) * 18):
+                    stream.push(index * 50, _pose(distance))
+                results = []
+                for index, distance in enumerate((0.9, 0.52, 0.13, 0.13, 0.13)):
+                    vector = _pose(distance)
+                    vector[[32, 40]] += min(0.47, (1.45 - distance) * 0.36)
+                    if (gesture := stream.push(1300 + index * 50, vector)) is not None:
+                        results.append(gesture)
+                self.assertEqual(results, [Gesture.ZOOM_OUT] if confirmed_spread else [])

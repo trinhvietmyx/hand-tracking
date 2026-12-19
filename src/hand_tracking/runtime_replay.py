@@ -20,6 +20,7 @@ from .ipn_hands import SOURCE_FPS, _segments, action_label, frame_features, read
 from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verify_sources
 from .labels import CLASS_NAMES, Gesture
 from .model import load_gesture_model
+from .right_recovery import RightRecovery
 
 
 DEFAULT_THRESHOLDS = (0.80, 0.85, 0.90, 0.95, 0.98)
@@ -251,6 +252,7 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
         if "prediction" not in step:
             continue
         aperture_zoom = step.get("aperture_zoom")
+        stroke = step.get("horizontal_stroke")
         confirmed = gate.update(
             Gesture[step["prediction"]], float(step["confidence"]), timestamp_ms,
             stationary_wrist=step.get("stationary_wrist", False),
@@ -266,15 +268,22 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
             throw_motion_supported=step.get("throw_motion_supported", False),
             startup_window=step.get("startup_window", False),
             horizontal_flick=step.get("horizontal_flick", False),
+            horizontal_stroke=Gesture(stroke) if stroke is not None else None,
+            horizontal_hand_still=step.get("horizontal_hand_still"),
+            compact_horizontal_turn=step.get("compact_horizontal_turn", False),
+            right_recovery_started_ms=step.get("right_recovery_started_ms"),
             vertical_flick=step.get("vertical_flick", False),
             down_return=step.get("down_return", False),
+            strong_down_flick=step.get("strong_down_flick", False),
         )
         if confirmed is not None:
             confirmations.append({
                 "timestamp_ms": timestamp_ms,
                 "gesture": confirmed.name,
-                "confidence": None if gate.confirmed_from_aperture else float(step["confidence"]),
-                "source": "aperture" if gate.confirmed_from_aperture else "model",
+                "confidence": float(step["confidence"]) if step["prediction"] == confirmed.name else None,
+                "source": ("right_tracking_recovery" if gate.confirmed_from_right_recovery else
+                           "horizontal_stroke" if gate.confirmed_from_stroke else
+                           "aperture" if gate.confirmed_from_aperture else "model"),
                 "horizontal_after_up": gate.confirmed_horizontal_after_up,
                 "actual_label": step.get("actual_label", "BACKGROUND"),
             })
@@ -284,11 +293,17 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
 def _add_landmark_motion(stream, frames, video, timeline, config):
     finger_stream = FingerVolumeStream() if config.finger_volume_stream else None
     down_stream = DownFlickStream() if config.throw_motion_assist else None
+    right_recovery = RightRecovery() if down_stream is not None else None
     active_hand = "Right" if video.split("_")[2] == "R" else "Left"
     frame_steps = {step["timestamp_ms"]: step for step in stream if "no_hand" not in step}
     for endpoint, target in enumerate(timeline, start=1):
         timestamp_ms = (endpoint - 1) * 1000.0 / SOURCE_FPS
         vector = frame_features(frames[f"{video}_{endpoint:06d}.jpg"], active_hand, mirror=config.mirror)
+        step = frame_steps.get(timestamp_ms)
+        if right_recovery is not None:
+            recovered_at = right_recovery.push(timestamp_ms, vector)
+            if recovered_at is not None and step is not None and step.get("prediction") == "SWIPE_RIGHT":
+                step["right_recovery_started_ms"] = recovered_at
         gesture = finger_stream.push(timestamp_ms, vector) if finger_stream is not None else None
         down_flick = down_stream is not None and down_stream.push(timestamp_ms, vector)
         if down_stream is not None and down_stream.returning and timestamp_ms in frame_steps:

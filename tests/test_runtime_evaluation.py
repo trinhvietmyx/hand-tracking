@@ -335,6 +335,31 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         self.assertNotIn("action_dispatched", [event["event"] for event in events])
         send_action.assert_not_called()
 
+    def test_palm_sweep_matches_replay_without_using_background_confidence(self):
+        from hand_tracking.runtime_replay import replay_gate_stream
+
+        config = load_config(STREAM_CONFIG)
+        for direction, sign in ((Gesture.SWIPE_LEFT, -1), (Gesture.SWIPE_RIGHT, 1)):
+            sequence = _wrist_sequence(0)
+            sequence[-8:, 42] += sign * np.linspace(0, 0.22, 8)
+            sequence[:, [17, 25, 33, 41]] = -1
+            _, _, events, footer, send = self._run_mock_preview(
+                0, Gesture.BACKGROUND, config=config, sequence=sequence, enable_control=False,
+            )
+            actual = [e for e in events if e["event"] == "gesture_confirmed"]
+            self.assertEqual(len(actual), 1)
+            self.assertEqual(actual[0]["gesture"], direction.name)
+            self.assertEqual(actual[0]["source"], "horizontal_stroke")
+            self.assertIsNone(actual[0]["confidence"])
+            self.assertIn("Seen:", footer)
+            send.assert_not_called()
+            steps = [dict(timestamp_ms=e["timestamp_ms"], prediction="BACKGROUND", confidence=0.995,
+                          horizontal_stroke=e["prediction"]["horizontal_stroke"])
+                     for e in events if e["event"] == "frame"]
+            replay = replay_gate_stream(steps, config)
+            fields = ("timestamp_ms", "gesture", "source", "confidence")
+            self.assertEqual([[e[k] for k in fields] for e in replay], [[actual[0][k] for k in fields]])
+
     def test_current_horizontal_prediction_is_distinct_from_last_throw_up(self):
         sequence = _wrist_sequence(0.0)
         sequence[:, -1] = np.linspace(0.30, 0.22, 20)

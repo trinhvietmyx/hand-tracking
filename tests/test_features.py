@@ -1,12 +1,15 @@
 """Prevent lost global motion, distorted image axes and stale temporal samples."""
 
 import unittest
+from pathlib import Path
 
 import numpy as np
 
 from hand_tracking import features
+from hand_tracking.config import load_config
 from hand_tracking.down_flick import DownFlickStream
 from hand_tracking.labels import Gesture
+from hand_tracking.right_recovery import RightRecovery
 
 
 def hand_points():
@@ -82,6 +85,12 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual([t for t, amount in quick_release if stream.push(t, pose(amount))], [90])
 
         stream.reset()
+        settling = [(0, 0, 0), (50, 0, 0), (100, 1, 2.5), (150, 1, 1.9),
+                    (200, 1, 1.9), (250, 0, 0)]
+        self.assertEqual([t for t, amount, reach in settling if stream.push(t, pose(amount, reach))], [200])
+        self.assertTrue(stream.returning)
+
+        stream.reset()
         for timestamp, amount in ((0, 0), (50, 0), (100, 1), (150, 1), (200, 1)):
             stream.push(timestamp, pose(amount, reach=1.64))
             self.assertFalse(stream.strong)
@@ -155,6 +164,87 @@ class FeatureTests(unittest.TestCase):
                 sequence[-8:, -1] = 0.0
                 sequence[-8:, -2] = sign * np.tile((0.0, 0.075), 4)
                 self.assertFalse(features.clear_horizontal_wrist_motion(sequence, direction, 20, 0.03))
+
+    def test_horizontal_stroke_requires_open_palm_travel_or_matching_finger_turn(self):
+        for direction, sign in ((Gesture.SWIPE_LEFT, -1), (Gesture.SWIPE_RIGHT, 1)):
+            seq = np.zeros((20, 44), dtype=np.float32)
+            tips = np.array([8, 12, 16, 20]) * 2
+            seq[:, tips + 1] = -1
+            seq[-8:, -2] = sign * np.linspace(0, 0.22, 8)
+            self.assertEqual(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20), direction)
+            for other in (Gesture.SWIPE_UP, Gesture.SWIPE_DOWN, Gesture.ZOOM_IN, Gesture.ZOOM_OUT):
+                self.assertIsNone(features.horizontal_stroke(seq, other, 20))
+            seq[-8:, -1] = seq[-8:, -2]
+            self.assertIsNone(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20))
+            seq[:, -1] = 0
+            seq[-8:, -2] = np.repeat([0, sign * 0.22], 4)
+            self.assertIsNone(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20))
+            seq.fill(0)
+            seq[-8:, tips] = sign * np.linspace(0, 1.4, 8)[:, None]
+            self.assertEqual(features.horizontal_stroke(seq, direction, 20), direction)
+            self.assertIsNone(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20))
+            self.assertIsNone(features.horizontal_stroke(seq[::-1], direction, 20))
+
+    def test_horizontal_release_requires_still_wrist_and_fingertips(self):
+        seq = np.zeros((20, 44), dtype=np.float32)
+        self.assertTrue(features.horizontal_hand_still(seq, 20))
+        seq[-5:, -2] = np.linspace(0, 0.04, 5)
+        self.assertFalse(features.horizontal_hand_still(seq, 20))
+        seq.fill(0)
+        seq[-5:, [16, 24, 32, 40]] = np.linspace(0, 0.5, 5)[:, None]
+        self.assertFalse(features.horizontal_hand_still(seq, 20))
+
+    def test_compact_horizontal_turn_checks_direction_and_rejects_held_pose(self):
+        for direction, sign in ((Gesture.SWIPE_LEFT, -1), (Gesture.SWIPE_RIGHT, 1)):
+            with self.subTest(direction=direction):
+                seq = np.zeros((20, 44), dtype=np.float32)
+                seq[:, [16, 24, 32, 40]] = sign * 0.4
+                seq[-8:, [16, 24, 32, 40]] = sign * np.linspace(0.4, 1.2, 8)[:, None]
+                self.assertTrue(features.compact_horizontal_turn(seq, direction, 20))
+                self.assertFalse(features.compact_horizontal_turn(seq, Gesture.BACKGROUND, 20))
+                self.assertFalse(features.compact_horizontal_turn(seq[-1:].repeat(20, axis=0), direction, 20))
+                self.assertFalse(features.compact_horizontal_turn(seq[::-1], direction, 20))
+                seq[-8:, -2] = -sign * np.linspace(0, 0.16, 8)
+                self.assertFalse(features.compact_horizontal_turn(seq, direction, 20))
+
+    def test_prediction_keeps_compact_turn_when_flick_also_matches(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        seq = np.zeros((20, 44), dtype=np.float32)
+        seq[:, [16, 24, 32, 40]] = -0.35
+        seq[-8:, [16, 24, 32, 40]] = np.linspace(-0.35, 1.55, 8)[:, None]
+        motion = features._prediction_motion(seq, Gesture.SWIPE_RIGHT, config, startup_window=False)
+        self.assertTrue(motion["horizontal_flick"])
+        self.assertTrue(motion["compact_horizontal_turn"])
+        self.assertEqual(motion["horizontal_stroke"], Gesture.SWIPE_RIGHT)
+
+    def test_right_recovery_requires_short_gap_and_consistent_right_pose(self):
+        def pose(x, y=0.0, wrist_x=0.60, wrist_y=0.50):
+            v = np.zeros(44, dtype=np.float32)
+            v[[16, 24, 32, 40]] = x
+            v[[17, 25, 33, 41]] = y
+            v[-2:] = wrist_x, wrist_y
+            return v
+
+        for elapsed, missing, result in ((200, (50, 100, 150), 0), (240, (50, 100, 150), None),
+                                         (200, (30, 75, 120, 160), None)):
+            with self.subTest(elapsed=elapsed, missing=missing):
+                track = RightRecovery()
+                track.push(-50, pose(-0.35))
+                track.push(0, pose(-0.35))
+                for t in missing:
+                    self.assertIsNone(track.push(t, None))
+                self.assertIsNone(track.push(elapsed, pose(1.3, -0.2, 0.66)))
+                self.assertEqual(track.push(elapsed + 50, pose(1.25, -0.2, 0.66)), result)
+                self.assertIsNone(track.push(elapsed + 100, pose(0.2)))
+                self.assertIsNone(track.push(elapsed + 150, pose(1.3)))
+
+        for endpoint in (pose(-1.3), pose(0.1, -1.5), pose(1.3, wrist_x=0.80), pose(1.3, wrist_y=0.63)):
+            track = RightRecovery()
+            track.push(0, pose(-0.35))
+            track.push(50, pose(-0.35))
+            track.push(100, None)
+            self.assertIsNone(track.push(150, endpoint))
+            self.assertIsNone(track.push(200, endpoint))
 
     def test_throw_motion_support_checks_recent_wrist_direction_and_finger_turn(self):
         sequence = np.zeros((20, 44), dtype=np.float32)
