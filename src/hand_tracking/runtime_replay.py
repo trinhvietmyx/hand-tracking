@@ -21,6 +21,7 @@ from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verif
 from .labels import CLASS_NAMES, Gesture
 from .model import load_gesture_model
 from .right_recovery import RightRecovery
+from .sequence_motion import SequenceMotion
 
 
 DEFAULT_THRESHOLDS = (0.80, 0.85, 0.90, 0.95, 0.98)
@@ -225,11 +226,15 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
             gate.observe_hand_presence(timestamp_ms, no_hand=step["no_hand"])
             continue
         finger_motion = step.get("finger_motion")
-        if finger_motion is not None or step.get("down_flick"):
+        if finger_motion is not None or step.get("down_flick") or step.get("sequence_motion"):
             confirmed = None
             source = "finger_motion"
             if finger_motion is not None:
                 confirmed = gate.confirm_finger_volume(Gesture[finger_motion], timestamp_ms)
+            if confirmed is None and step.get("sequence_motion"):
+                confirmed = gate.confirm_sequence_motion(
+                    Gesture[step["sequence_motion"]], timestamp_ms, startup=step["sequence_startup"])
+                source = "sequence_motion"
             if confirmed is None and step.get("down_flick"):
                 prediction = None
                 if "prediction" in step:
@@ -294,11 +299,13 @@ def _add_landmark_motion(stream, frames, video, timeline, config):
     finger_stream = FingerVolumeStream() if config.finger_volume_stream else None
     down_stream = DownFlickStream() if config.throw_motion_assist else None
     right_recovery = RightRecovery() if down_stream is not None else None
+    short_stream = SequenceMotion() if getattr(config, "sequence_motion", False) else None
     active_hand = "Right" if video.split("_")[2] == "R" else "Left"
     frame_steps = {step["timestamp_ms"]: step for step in stream if "no_hand" not in step}
     for endpoint, target in enumerate(timeline, start=1):
         timestamp_ms = (endpoint - 1) * 1000.0 / SOURCE_FPS
-        vector = frame_features(frames[f"{video}_{endpoint:06d}.jpg"], active_hand, mirror=config.mirror)
+        frame = frames[f"{video}_{endpoint:06d}.jpg"]
+        vector = frame_features(frame, active_hand, mirror=config.mirror)
         step = frame_steps.get(timestamp_ms)
         if right_recovery is not None:
             recovered_at = right_recovery.push(timestamp_ms, vector)
@@ -308,7 +315,10 @@ def _add_landmark_motion(stream, frames, video, timeline, config):
         down_flick = down_stream is not None and down_stream.push(timestamp_ms, vector)
         if down_stream is not None and down_stream.returning and timestamp_ms in frame_steps:
             frame_steps[timestamp_ms]["down_return"] = True
-        if gesture is not None or down_flick:
+        if short_stream is not None and vector is None and frame.get("hand_landmarks"):
+            short_stream.reset()
+        stroke = short_stream.push(timestamp_ms, vector) if short_stream is not None else None
+        if gesture is not None or down_flick or stroke is not None:
             step = frame_steps.get(timestamp_ms)
             if step is None:
                 step = {"timestamp_ms": timestamp_ms}
@@ -316,6 +326,9 @@ def _add_landmark_motion(stream, frames, video, timeline, config):
             step["actual_label"] = Gesture(int(target)).name
             if gesture is not None:
                 step["finger_motion"] = gesture.name
+            if stroke is not None:
+                step["sequence_motion"] = stroke.name
+                step["sequence_startup"] = short_stream.startup
             if down_flick:
                 step["down_flick"] = True
                 if down_stream.strong:
@@ -329,7 +342,7 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
     events, background_ms = [], 0.0
     previous_action = None
     for segment_index, (source, start, end) in enumerate(segments):
-        gesture = action_label(source, mirror=config.mirror, include_zoom=config.includes_zoom)
+        gesture = action_label(source, mirror=config.mirror)
         timeline[start - 1:end] = int(gesture)
         if gesture == Gesture.BACKGROUND:
             background_ms += (end - start + 1) * 1000.0 / SOURCE_FPS
@@ -391,7 +404,7 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
                 aperture_zoom = zoom_aperture_gesture(sequences[index], config.sample_rate_hz)
                 if aperture_zoom is not None:
                     step["aperture_zoom"] = aperture_zoom.name
-    if config.finger_volume_stream or config.throw_motion_assist:
+    if config.finger_volume_stream or config.throw_motion_assist or config.sequence_motion:
         _add_landmark_motion(stream, frames, video, timeline, config)
     return events, stream, background_ms, {
         "frames": frame_count,
@@ -401,12 +414,16 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
     }
 
 
-def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHOLDS) -> dict:
+def replay_validation(config, *, thresholds: tuple[float, ...] | None = None) -> dict:
     """Run causal streaming-window inference/gate replay on validation videos only."""
     if config.dataset_source != "ipn_hands" or config.landmark_source != "mediapipe_hands":
         raise ValueError("Runtime replay requires the IPN HandS MediaPipe Hands candidate config.")
+    if thresholds is None:
+        thresholds = (config.confidence_threshold,) if config.gesture_gate else DEFAULT_THRESHOLDS
     if not thresholds or any(not 0 < value <= 1 for value in thresholds):
         raise ValueError("Thresholds must be a non-empty sequence in (0, 1].")
+    if config.gesture_gate and tuple(thresholds) != (config.confidence_threshold,):
+        raise ValueError("Use --global-only to sweep thresholds without per-action rules.")
     manifest = read_manifest(config)
     annotation_path = source_archive(config.raw_dir, "IPN_HandS_annotations.zip")
     landmark_path = source_archive(config.raw_dir, "IPN_HandS_landmarks_MPHands.zip")
@@ -498,6 +515,8 @@ def replay_validation(config, *, thresholds: tuple[float, ...] = DEFAULT_THRESHO
         "source_archives": {**source_provenance,
                             "IPN_HandS_landmarks_MPHands.zip": mp_provenance},
         "runtime_gate": {
+            "gesture_gate": getattr(config, "gesture_gate", None),
+            "sequence_motion": config.sequence_motion,
             "bridge_tracking_gap": config.bridge_tracking_gap,
             "valid_frame_gap_grace_ms": config.valid_frame_gap_grace_ms,
             "startup_min_samples": config.startup_min_samples,

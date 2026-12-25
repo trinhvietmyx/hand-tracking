@@ -50,7 +50,7 @@ class PreviewTests(unittest.TestCase):
 
             def detect(self, image, timestamp_ms):
                 self.count += 1
-                if self.count == 31:
+                if self.count == 21:
                     return landmarks.HandObservation(None, 0, None, "no_hand")
                 points = np.tile([0.25, 0.5], (21, 1)).astype(np.float32)
                 points[[5, 9, 13, 17], 0] = 0.375
@@ -60,9 +60,9 @@ class PreviewTests(unittest.TestCase):
         with patch.object(app, "Camera", return_value=stream), patch.object(
             app, "HandTracker", return_value=tracker
         ):
-            summary = self.preview(load_config(CONFIG), headless=True, max_frames=35)
-        self.assertEqual(summary["frames"], 35)
-        self.assertEqual(summary["valid_hand_frames"], 34)
+            summary = self.preview(load_config(CONFIG), headless=True, max_frames=25)
+        self.assertEqual(summary["frames"], 25)
+        self.assertEqual(summary["valid_hand_frames"], 24)
         self.assertEqual(summary["sequences_ready"], 1)
         self.assertEqual(summary["buffer_size"], 4)
         self.assertFalse(summary["control_enabled"])

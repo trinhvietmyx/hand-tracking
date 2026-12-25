@@ -1,11 +1,8 @@
-# Tiến độ nghiên cứu
+# Lộ trình Stream7
 
-Dữ liệu chính cho thí nghiệm mới là IPN HandS từ nguồn tác giả. Pipeline tự thu được lưu làm đối chiếu và hỗ trợ demo cũ.
+Đã tích hợp LSTM 1 × 32, đầu vào 20 × 44, sáu cử chỉ và nền. [Tiến độ](IMPLEMENTATION_PROGRESS.md).
 
-- Đã triển khai tải nguồn, kiểm tra checksum, chuẩn bị 30×44 ở 20 Hz và chia theo 30/7/13 người.
-- Đã huấn luyện baseline và biến thể chuẩn hóa chuyển động, giữ LSTM một tầng 64 nút.
-- Đã xuất chỉ số test, báo cáo theo người, ma trận nhầm lẫn và kiểm tra chuyển miền.
-- Còn cần làm rõ checksum annotation, cải thiện và xác nhận chuyển miền để thay checkpoint webcam.
-- Nghiệm thu IPN với ít nhất 5 người ngoài tập huấn luyện. Mỗi người thực hiện 10 lượt mỗi hướng, ghi ít nhất 5 phút nền và thử các điều kiện camera trong [protocol webcam](../evaluation/REALTIME_EVALUATION.md).
-
-Các số đo cũ được giữ trong archive và notebook legacy. [Báo cáo và checklist](../research/IPN_HANDS_MIGRATION.md)
+1. Đã [so sánh replay](../evaluation/STREAM7_E5_SEQUENCE.md). Thử riêng baseline và E5 mới trên webcam với cùng điều kiện. Ưu tiên chụm rồi mở, vuốt trái, chuyển hướng và thu tay tự nhiên. Khóa cấu hình và phiên bản bộ điều khiển cho đợt đo. Đối chiếu checkpoint và manifest, lưu mã phiên.
+2. Kiểm tra nhận nhầm nền thành mở ngón và bỏ sót vuốt ngang. So sánh trên cùng dữ liệu xác thực trước khi thay đổi cấu hình.
+3. Chạy [60 lượt sơ bộ](../evaluation/IPN7_WEBCAM_PILOT.md), sau đó [nghiệm thu nhiều người](../evaluation/REALTIME_EVALUATION.md). Báo cáo riêng từng cử chỉ, độ trễ, kích hoạt sai và lệnh lặp.
+4. Giữ [kết quả test](../evaluation/MODEL_EVALUATION.md) làm mốc của checkpoint đã chọn. Dùng validation khi điều chỉnh mô hình và thu phiên độc lập để đánh giá thay đổi.

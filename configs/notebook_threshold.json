@@ -1,6 +1,0 @@
-{
-  "project_config": "configs/collection.json",
-  "checkpoint_path": null,
-  "runs_dir": "experiments/legacy/notebook/runs",
-  "threshold_b": null
-}

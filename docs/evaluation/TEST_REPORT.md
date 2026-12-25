@@ -1,35 +1,27 @@
-# Test Report — IPN HandS Migration
+# Kiểm thử Stream7
 
-Đây là báo cáo kiểm thử đợt chuyển đổi IPN HandS 5 lớp. Để kiểm tra cấu hình hiện hành, chạy `.\run.bat --config configs/ipn_hands_stream7.json check`.
-
-## Kết quả tự động ngày 27/11/2026
-
-- Lệnh: `.\run.bat test`
-- Kết quả **117/117 test đạt**.
-- Regression bao phủ dữ liệu/timeline, split theo người, feature/mirror, thiếu landmark, checkpoint/source contract, runner, event scoring, gate replay và tính toàn vẹn artifact; có kiểm tra common-endpoint selection cho sweep sequence length.
-- Lệnh `check` đã xác minh preset E4 `configs/ipn_hands_candidate.json` trước khi preset này được bỏ khỏi repo. `load_gesture_model` nạp trực tiếp checkpoint seed 42 đã lưu ở epoch 28, kiến trúc LSTM 1×32, input 20×44 và 10.149 tham số.
-- Test với camera và adapter giả lập xác nhận Control OFF chỉ ghi confirmation. Khi Control ON, log giữ mốc khung hình và ghi thêm mốc hoàn thành gửi lệnh trên cùng đồng hồ monotonic.
-
-Regression suite xác nhận phần mềm và artifact trong môi trường phát triển. Không được diễn giải là E2E webcam hoặc kiểm thử khả năng tương tác OS.
-
-## Đánh giá mô hình đã thực hiện
-
-Sau khi khóa candidate bằng validation, test split được chấm một lần và report ghi `descriptive_only=true`. Báo cáo đánh dấu test đã được xem trong các lượt phát triển trước; kết quả không được dùng chọn seed, checkpoint, threshold hoặc cấu hình. Xem [MODEL_EVALUATION.md](MODEL_EVALUATION.md), artifacts cục bộ tại `experiments/ipn_hands/candidate/`.
-
-## Ma trận phạm vi
-
-| Hạng mục | Trạng thái | Bằng chứng/giới hạn |
+| Phép kiểm tra | Kết quả đã xác minh | Phạm vi |
 |---|---|---|
-| Unit/regression | PASS | 117/117 |
-| Dataset/config/checkpoint contract | PASS | Các split/manifest đã được kiểm tra; candidate config và checkpoint load thành công |
-| E1–E4 runner/artifact integrity | PASS | Hash run được xác minh; 12/5/3/3/3/6 run cho E1/E2/E3H/E3T/E3TP/E4 |
-| Offline validation | PASS, giới hạn | Cùng endpoint trong E4, per-class/per-subject/coverage/latency; xem model report |
-| Validation event replay | PASS, không độc lập | 28 clip, 7 người, causal SequenceBuffer + GestureGate, threshold sweep; candidate không đạt false-activation/event-recall goals |
-| IPN test độc lập | KHÔNG | Test đã được xem trong phát triển trước; lần report hiện tại chỉ mô tả |
-| Webcam integration/E2E | CHƯA CHẠY | JSONL telemetry sẵn sàng; camera và tương tác runtime chưa được xác nhận trong phiên nghiệm thu này |
-| Người dùng ngoài train/điều kiện đa dạng | BLOCKED | Cần ít nhất 5 người mới và các lượt thử theo protocol |
-| False/duplicate OS commands, FPS, webcam p50/p95 | CHƯA ĐO | Không suy ra từ offline windows hoặc model-only benchmark |
+| `.\run.bat check` | ready, đủ 7 nhãn, Control OFF | Cấu hình 20 × 44 ở 20 Hz, có checkpoint và Hand Landmarker |
+| `.\run.bat test` | 209/209 đạt | Kiểm thử tự động trên máy dự án |
+| Đối chiếu SHA-256 | Trùng khớp | `candidate/model.pt` và [báo cáo xác thực](MODEL_EVALUATION.md) |
 
-## Hạn chế và bước để đóng test gate
+## Đánh giá tập test
 
-Phase webcam cần chạy protocol [REALTIME_EVALUATION.md](REALTIME_EVALUATION.md), bao gồm bốn hướng, nền tối thiểu 5 phút/người, ngoài phạm vi, mất tracking, ánh sáng/khoảng cách/góc/tốc độ, FPS và end-to-end latency. Ghi sai/duplicate command tách biệt với cửa sổ model dự đoán nhầm.
+`dataset-check --split test` trả về `valid` với kích thước 4.571 × 20 × 44. Lệnh `evaluate --split test` ghi nhận 4.153 dự đoán đúng, accuracy 90,86% và Macro-F1 0,5240. Đã đối chiếu số mẫu, đường chéo và Macro-F1 từ [ma trận nhầm lẫn](MODEL_EVALUATION.md).
+
+## Thí nghiệm E5–E7
+
+Đã kiểm tra lại 21 ma trận validation sau khi nạp checkpoint. Bốn kiểm thử mới bao phủ tay tĩnh, đạo hàm cổ tay, mở/chụm ngón và biến đổi đặc trưng không dùng mẫu tương lai. [Báo cáo ứng viên](../research/STREAM7_E5_E7.md).
+
+## Replay xác nhận cử chỉ
+
+[Replay validation](../evaluation/STREAM7_E5_SEQUENCE.md) trên 175 lượt cho F1 sự kiện 65,48% với baseline và 70,42% với E5 sau khi bổ sung nhận diện chuỗi. E5 đúng 100 lượt, gồm 13/28 lượt vuốt trái và 4/6 cặp Zoom đúng thứ tự. Có 7 lần nhầm nền so với 13 của baseline. Giữ baseline làm mặc định trong khi chờ thử webcam độc lập.
+
+Sáu kiểm thử mới kiểm tra chu trình Zoom, dao động ngắn, mất tay, hướng và độ dịch cổ tay, xóa trạng thái khi chuyển Control, giới hạn đổi chiều và phục hồi sau khi tay trở lại. [Mã kiểm thử](../../tests/test_sequence_motion.py).
+
+## Bằng chứng webcam
+
+Phiên `experiments/ipn_hands/webcam-ipn7/throw_lr_20261219_154403_226892-report.json` chỉ thử trái và phải với Control OFF. Trong 16 lượt có 2 đúng, 13 bỏ sót, 1 sai nhãn và 0 lặp. Đây là phiên chẩn đoán hai hướng tại thời điểm ghi log. Không suy rộng sang sáu cử chỉ hoặc phiên bản bộ điều khiển khác.
+
+Cần [thử đủ sáu cử chỉ](IPN7_WEBCAM_PILOT.md), [nghiệm thu độc lập](REALTIME_EVALUATION.md) và xác minh lệnh thật.

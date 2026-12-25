@@ -49,7 +49,7 @@ class CliTests(unittest.TestCase):
         result = self.call_cli()
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(Path(report["paths"]["raw_dir"]), self.root / "data" / "legacy" / "raw")
+        self.assertEqual(Path(report["paths"]["raw_dir"]), self.root / "data" / "collection7" / "raw")
         self.assertFalse(report["control_enabled"])
         self.assertFalse(report["resources"]["checkpoint"]["exists"])
 
@@ -89,14 +89,15 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn(name, result.stderr)
 
-    def test_seven_classes_report_zoom_labels_for_ipn_only(self):
+    def test_seven_classes_report_zoom_labels_for_ipn_and_collection(self):
         report = self.call_cli(values=dict(self.values, dataset_source="ipn_hands", num_classes=7))
         self.assertEqual(report.returncode, 0, report.stderr)
         self.assertEqual(json.loads(report.stdout)["class_names"], [
             "BACKGROUND", "SWIPE_LEFT", "SWIPE_RIGHT", "SWIPE_UP", "SWIPE_DOWN", "ZOOM_IN", "ZOOM_OUT",
         ])
         legacy = self.call_cli(values=dict(self.values, num_classes=7))
-        self.assertEqual(legacy.returncode, 2)
+        self.assertEqual(legacy.returncode, 0)
+        self.assertEqual(json.loads(legacy.stdout)["class_names"], json.loads(report.stdout)["class_names"])
 
     def test_rejects_missing_and_misspelled_settings(self):
         for values in (

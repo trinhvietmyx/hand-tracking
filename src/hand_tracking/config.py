@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 
-from .labels import CLASS_NAMES, ZOOM_CLASS_NAMES
+from .labels import CLASS_NAMES
 
 
 DEFAULT_CONFIG = Path("configs/ipn_hands_stream7.json")
@@ -71,25 +71,16 @@ class ProjectConfig:
     late_switch_motion_predictions: int | None = None
     up_motion_confidence_threshold: float | None = None
     horizontal_after_up_min_displacement: float | None = None
-
-    @property
-    def includes_zoom(self) -> bool:
-        return self.dataset_source == "ipn_hands" and self.num_classes == len(ZOOM_CLASS_NAMES)
+    gesture_gate: dict[str, dict[str, float | int]] | None = None
+    sequence_motion: bool = False
 
     @property
     def class_names(self) -> tuple[str, ...]:
-        return ZOOM_CLASS_NAMES if self.includes_zoom else CLASS_NAMES
+        return CLASS_NAMES
 
     @property
     def legacy_data_dir(self) -> Path:
-        data = self.project_root / "data"
-        legacy = data / "legacy"
-        if not legacy.is_dir() and (
-            (data / "manifest.csv").is_file()
-            or (self.raw_dir == data / "raw" and self.processed_dir == data / "processed")
-        ):
-            return data
-        return legacy
+        return self.raw_dir.parent
 
 
 def load_config(path: str | Path) -> ProjectConfig:
@@ -127,14 +118,33 @@ def load_config(path: str | Path) -> ProjectConfig:
         raise ConfigError("landmark_source must be ground_truth or mediapipe_hands.")
     for option in ("relative_wrist", "mirror_training", "ipn_stream_training",
                    "ipn_continuous_training", "bridge_tracking_gap", "zoom_aperture_fallback",
-                   "throw_motion_assist", "finger_volume_stream"):
+                   "throw_motion_assist", "finger_volume_stream", "sequence_motion"):
         values.setdefault(option, False)
         if type(values[option]) is not bool:
             raise ConfigError(f"{option} must be a boolean.")
     if values["dataset_source"] not in ("legacy", "ipn_hands"):
         raise ConfigError("Unknown dataset_source.")
+    if values["sequence_motion"] and (values["dataset_source"] != "ipn_hands"
+                                      or values.get("num_classes") != len(CLASS_NAMES)):
+        raise ConfigError("sequence_motion requires seven IPN HandS classes.")
     if values["dataset_source"] == "legacy" and values["landmark_source"] != "ground_truth":
         raise ConfigError("landmark_source applies only to the IPN HandS dataset.")
+
+    overrides = values.setdefault("gesture_gate", None)
+    if overrides is not None:
+        if not isinstance(overrides, dict):
+            raise ConfigError("gesture_gate must be an object keyed by action name.")
+        actions = CLASS_NAMES
+        for action, rule in overrides.items():
+            if action not in actions[1:] or not isinstance(rule, dict) or set(rule) != {
+                    "confidence_threshold", "stable_ms", "min_predictions"}:
+                raise ConfigError(f"Invalid gesture_gate rule for {action}.")
+            threshold = rule["confidence_threshold"]
+            if type(threshold) not in (int, float) or not 0 < threshold <= 1:
+                raise ConfigError(f"Invalid gesture_gate confidence for {action}.")
+            for key in ("stable_ms", "min_predictions"):
+                if type(rule[key]) is not int or rule[key] <= 0:
+                    raise ConfigError(f"Invalid gesture_gate {key} for {action}.")
 
     expected = {field.name for field in fields(ProjectConfig)} - {"project_root"}
     missing = expected - values.keys()
@@ -169,21 +179,15 @@ def load_config(path: str | Path) -> ProjectConfig:
         raise ConfigError("control_enabled must be false; enable control explicitly at runtime.")
     if values["feature_dim"] != 44:
         raise ConfigError("feature_dim must be 44 for the current feature contract.")
-    supported_classes = {len(CLASS_NAMES)}
-    if values["dataset_source"] == "ipn_hands":
-        supported_classes.add(len(ZOOM_CLASS_NAMES))
-    if values["num_classes"] not in supported_classes:
-        raise ConfigError("num_classes must be 5, or 7 for IPN HandS with Zoom.")
-    if values["finger_volume_stream"] and values["num_classes"] != len(ZOOM_CLASS_NAMES):
+    if values["num_classes"] != len(CLASS_NAMES):
+        raise ConfigError("num_classes must be 7.")
+    if values["finger_volume_stream"] and values["dataset_source"] != "ipn_hands":
         raise ConfigError("finger_volume_stream requires the seven-class IPN HandS model.")
     if values["zoom_aperture_fallback"] and (
-        values["num_classes"] != len(ZOOM_CLASS_NAMES)
-        or values["zoom_reacquire_ms"] is None or values["zoom_rearm_hold_ms"] is None
+        values["zoom_reacquire_ms"] is None or values["zoom_rearm_hold_ms"] is None
     ):
         raise ConfigError("zoom_aperture_fallback requires seven classes, zoom_reacquire_ms and zoom_rearm_hold_ms.")
-    if values["ipn_stream_training"] and (
-        values["dataset_source"] != "ipn_hands" or values["num_classes"] != len(ZOOM_CLASS_NAMES)
-    ):
+    if values["ipn_stream_training"] and values["dataset_source"] != "ipn_hands":
         raise ConfigError("ipn_stream_training requires seven-class IPN HandS data.")
     if values["ipn_continuous_training"] and (
         not values["ipn_stream_training"] or values["landmark_source"] != "mediapipe_hands"

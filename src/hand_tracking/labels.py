@@ -13,6 +13,5 @@ class Gesture(IntEnum):
     ZOOM_OUT = 6
 
 
-ZOOM_CLASS_NAMES = tuple(gesture.name for gesture in Gesture)
-CLASS_NAMES = ZOOM_CLASS_NAMES[:Gesture.ZOOM_IN]
+CLASS_NAMES = tuple(gesture.name for gesture in Gesture)
 ZOOM_GESTURES = frozenset((Gesture.ZOOM_IN, Gesture.ZOOM_OUT))

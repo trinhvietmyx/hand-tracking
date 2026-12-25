@@ -44,14 +44,14 @@ class EventScoringTests(unittest.TestCase):
         self.assertEqual(report["wrong_direction_confirmations"], 0)
 
     def test_always_background_baseline_reports_imbalance_and_macro_metrics(self):
-        result = always_background_metrics([0, 0, 1, 2, 3, 4])
+        result = always_background_metrics([0, 0, 0, 1, 2, 3, 4, 5, 6])
 
         self.assertAlmostEqual(result["accuracy"], 1 / 3)
-        self.assertAlmostEqual(result["macro_precision"], 1 / 15)
-        self.assertAlmostEqual(result["balanced_accuracy"], 0.2)
-        self.assertAlmostEqual(result["macro_f1"], 0.1)
-        self.assertEqual(result["confusion_matrix"][0], [2, 0, 0, 0, 0])
-        self.assertEqual(result["confusion_matrix"][4], [1, 0, 0, 0, 0])
+        self.assertAlmostEqual(result["macro_precision"], 1 / 21)
+        self.assertAlmostEqual(result["balanced_accuracy"], 1 / 7)
+        self.assertAlmostEqual(result["macro_f1"], 0.5 / 7)
+        self.assertEqual(result["confusion_matrix"][0], [3, 0, 0, 0, 0, 0, 0])
+        self.assertEqual(result["confusion_matrix"][4], [1, 0, 0, 0, 0, 0, 0])
 
     def test_scores_detection_miss_wrong_direction_duplicate_and_background_action(self):
         events = [
