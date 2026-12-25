@@ -69,8 +69,9 @@ class SampleAlignmentTests(unittest.TestCase):
         import json
         import tempfile
 
-        original = json.loads((Path(__file__).resolve().parents[1] / "configs/ipn_hands.json")
+        original = json.loads((Path(__file__).resolve().parents[1] / "configs/ipn_hands_stream7.json")
                               .read_text(encoding="utf-8"))
+        original.pop("landmark_source")
         with tempfile.TemporaryDirectory() as folder:
             config_dir = Path(folder) / "configs"
             config_dir.mkdir()
@@ -105,7 +106,7 @@ class TrainingMetricTests(unittest.TestCase):
         project_root = Path(__file__).resolve().parents[1]
         base = load_config(project_root / "configs/collection.json")
         rng = np.random.default_rng(42)
-        features = rng.normal(size=(5, base.sequence_length, base.feature_dim)).astype(np.float32)
+        features = rng.normal(size=(base.num_classes, base.sequence_length, base.feature_dim)).astype(np.float32)
         labels = np.arange(base.num_classes, dtype=np.int64)
         rows = [{"clip_id": f"clip-{index}"} for index in range(base.num_classes)]
 
@@ -160,12 +161,12 @@ class TrainingMetricTests(unittest.TestCase):
         )
 
         self.assertAlmostEqual(metrics["accuracy"], 4 / 6)
-        self.assertAlmostEqual(metrics["macro_precision"], 0.6)
-        self.assertAlmostEqual(metrics["macro_recall"], 0.7)
-        self.assertAlmostEqual(metrics["balanced_accuracy"], 0.7)
-        self.assertAlmostEqual(metrics["macro_f1"], (0.5 + 2 / 3 + 1 + 1) / 5)
+        self.assertAlmostEqual(metrics["macro_precision"], 3 / 7)
+        self.assertAlmostEqual(metrics["macro_recall"], 3.5 / 7)
+        self.assertAlmostEqual(metrics["balanced_accuracy"], 3.5 / 7)
+        self.assertAlmostEqual(metrics["macro_f1"], (0.5 + 2 / 3 + 1 + 1) / 7)
         self.assertEqual(metrics["per_class"]["SWIPE_DOWN"]["support"], 1)
-        self.assertEqual(len(metrics["confusion_matrix"]), 5)
+        self.assertEqual(len(metrics["confusion_matrix"]), 7)
 
 
 if __name__ == "__main__":

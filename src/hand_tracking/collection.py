@@ -64,6 +64,8 @@ _INSTRUCTIONS = {
     Gesture.SWIPE_RIGHT: "One swipe LEFT -> RIGHT in mirrored view",
     Gesture.SWIPE_UP: "One swipe BOTTOM -> TOP",
     Gesture.SWIPE_DOWN: "One swipe TOP -> BOTTOM",
+    Gesture.ZOOM_IN: "Spread fingers to increase volume",
+    Gesture.ZOOM_OUT: "Pinch fingers to decrease volume",
 }
 
 
@@ -83,8 +85,6 @@ def collect_clips(config: ProjectConfig, session_id: str, split: str, count: int
     labels = list(_INSTRUCTIONS) if labels is None else [Gesture(label) for label in labels]
     if not labels or len(set(labels)) != len(labels):
         raise ValueError("Select at least one label, without duplicates.")
-    if any(label not in _INSTRUCTIONS for label in labels):
-        raise ValueError("Manual collection only supports the original five classes.")
     store = DatasetStore(config, session_id, split)
     counts = store.counts()
     saved = rejected = frames = 0

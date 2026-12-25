@@ -35,7 +35,7 @@ class EvaluationTests(unittest.TestCase):
         import torch
         from hand_tracking.model import GestureLSTM
 
-        settings = {"feature_dim": 44, "hidden_size": 64, "num_layers": 1, "num_classes": 5}
+        settings = {"feature_dim": 44, "hidden_size": 32, "num_layers": 1, "num_classes": 7}
         model = GestureLSTM(**settings)
         with torch.no_grad():
             for parameter in model.parameters():
@@ -46,7 +46,7 @@ class EvaluationTests(unittest.TestCase):
             "model_state_dict": model.state_dict(),
             "class_names": list(CLASS_NAMES),
             "feature_version": FEATURE_VERSION,
-            "sequence_length": 30,
+            "sequence_length": 20,
             "sample_rate_hz": 20,
             "mirror": True,
             "epoch": 23,
@@ -81,14 +81,12 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(report["samples"], 3)
         self.assertEqual(report["correct"], 1)
         self.assertAlmostEqual(report["accuracy"], 1 / 3)
-        self.assertAlmostEqual(report["macro_f1"], 0.1)
+        self.assertAlmostEqual(report["macro_f1"], 0.5 / 7)
         self.assertEqual(report["class_names"], list(CLASS_NAMES))
         self.assertEqual(report["confusion_matrix"], [
-            [0, 2, 0, 0, 0],
-            [0, 1, 0, 0, 0],
-            [0, 0, 0, 0, 0],
-            [0, 0, 0, 0, 0],
-            [0, 0, 0, 0, 0],
+            [0, 2, 0, 0, 0, 0, 0],
+            [0, 1, 0, 0, 0, 0, 0],
+            *([[0] * 7] * 5),
         ])
         self.assertEqual(report["per_class"]["SWIPE_LEFT"], {
             "support": 1, "precision": 1 / 3, "recall": 1.0, "f1": 0.5,

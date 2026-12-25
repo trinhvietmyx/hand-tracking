@@ -2,19 +2,19 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Dựng bộ khung gọn trong Hand-Tracking, sẵn sàng viết code theo đặc tả 1.1.
+**Goal:** Dựng bộ khung gọn trong Hand-Tracking, sẵn sàng viết code theo đặc tả 1.3.
 
 **Architecture:** Một Python package trong src/hand_tracking, cấu hình JSON và CLI chung. Các module camera, đặc trưng, dữ liệu, LSTM và điều khiển tách thành tệp nhỏ; chỉ cấu hình và CLI kiểm tra được triển khai ở bước nền móng.
 
 **Tech Stack:** Python 3.11, setuptools, unittest; khai báo nhóm thư viện ứng dụng để cài ở bước triển khai camera/huấn luyện.
 
-**Spec:** D:/Learn/Hutech/Do_an_chuyen_nganh/Documents/DAC_TA_NHAN_DIEN_CU_CHI_TAY_DONG_VA_DIEU_KHIEN_MAY_TINH_KHONG_CHAM.md — phiên bản 1.1.
+**Spec:** [dac-ta-de-tai.md](../../../../resources/01-tai-lieu/01-dac-ta/dac-ta-de-tai.md) — phiên bản 1.3.
 
 ## Global Constraints
 
-- Bốn cử chỉ vuốt và một lớp nền; ID nền = 0, trái/phải/lên/xuống = 1/2/3/4.
-- Đầu vào 30 bước × 44 đặc trưng, lấy mẫu 20 Hz; LSTM một tầng, hidden size 64.
-- Dữ liệu chia theo phiên train/validation/test, kế hoạch 150/50/50 clip.
+- Nền = 0, trái/phải/lên/xuống = 1/2/3/4, mở/chụm ngón = 5/6.
+- Đầu vào 20 bước × 44 đặc trưng, lấy mẫu 20 Hz; LSTM một tầng, hidden size 32.
+- Dữ liệu chia theo phiên train/validation/test, kế hoạch 210/70/70 clip.
 - Mặc định chưa bật điều khiển; F8 bật/tạm dừng, F9 dừng toàn cục khi triển khai runtime.
 - Lần này chỉ dựng nền móng, không tự thu hình, tải mô hình, huấn luyện hoặc gửi lệnh máy tính.
 - Không tạo commit/push hoặc triển khai các phần mở rộng ngoài yêu cầu.
@@ -30,7 +30,7 @@
 ## Files and interfaces
 
 - pyproject.toml, requirements.txt, .python-version, .gitignore: cài đặt và môi trường.
-- configs/default.json: cấu hình duy nhất cho bản cơ bản.
+- configs/ipn_hands_stream7.json: cấu hình duy nhất cho bản cơ bản.
 - src/hand_tracking/config.py: load_config(path) -> ProjectConfig, resolve các đường dẫn theo gốc dự án.
 - src/hand_tracking/labels.py: Gesture IntEnum và thứ tự nhãn dùng chung.
 - src/hand_tracking/cli.py, __main__.py: main(argv=None) -> int; check và các lệnh dự kiến.
@@ -41,7 +41,7 @@
 
 ### Task 1: Configuration and CLI foundation
 
-**Consumes:** đặc tả 1.1 và configs/default.json.
+**Consumes:** đặc tả 1.3 và configs/ipn_hands_stream7.json.
 
 **Produces:** ProjectConfig; CLI check trả JSON cấu hình/đường dẫn và tình trạng tài nguyên; CLI scaffold trả exit code 2 cho chức năng chưa làm.
 

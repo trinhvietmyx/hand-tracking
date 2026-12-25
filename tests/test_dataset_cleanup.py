@@ -89,7 +89,7 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue((self.root / new["raw_path"]).is_file())
         self.assertTrue((self.root / self.left["raw_path"]).is_file())
         self.assertEqual(self.store.counts()["SWIPE_LEFT"], 2)
-        self.assertEqual(load_split(self.config, "train")[0].shape, (4, 30, 44))
+        self.assertEqual(load_split(self.config, "train")[0].shape, (4, 20, 44))
 
     def test_restore_preview_is_read_only_and_collision_is_refused(self):
         result = self.remove(apply=True)

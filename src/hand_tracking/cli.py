@@ -17,7 +17,7 @@ from .labels import CLASS_NAMES, Gesture
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="hand-tracking",
-        description="Foundation for four dynamic gestures and touchless slide/page control.",
+        description="Dynamic hand gesture recognition for touchless slide, scroll, and volume control.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument(
@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     collect.add_argument("--session", required=True, help="Session ID, for example pilot_01 (letters/digits/_/-).")
     collect.add_argument("--split", choices=("train", "validation", "test"), default="train")
     collect.add_argument("--count", type=int, default=10, help="Target clips per label in this session, including existing clips.")
-    collect.add_argument("--label", choices=CLASS_NAMES, help="Record only this label; default: all five labels.")
+    collect.add_argument("--label", choices=CLASS_NAMES, help="Record only this label; default: all seven labels.")
     collect.add_argument("--countdown", type=float, default=2, help="Seconds between SPACE and recording (default: 2).")
     collect.add_argument("--camera-index", type=int, help="Override camera index for this run.")
     collect.add_argument("--max-frames", type=int, help="Optional limit for a short camera/setup check.")
@@ -231,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
         for name in ("raw_dir", "processed_dir", "output_dir", "checkpoint_path", "landmarker_path")
     }
     dependencies = {}
-    for package in ("numpy", "opencv-contrib-python", "mediapipe", "torch", "pyautogui", "pynput", "scikit-learn"):
+    for package in ("numpy", "opencv-contrib-python", "mediapipe", "torch", "pyautogui", "pynput"):
         try:
             dependencies[package] = metadata.version(package)
         except metadata.PackageNotFoundError:

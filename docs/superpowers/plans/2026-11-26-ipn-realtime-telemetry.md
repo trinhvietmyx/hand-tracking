@@ -66,7 +66,7 @@
 
 **Protocol:** Replay only the 7 validation subjects/28 videos from the candidate MPHands manifest. Read refined annotation timelines, stream frame landmarks through the same `frame_features`, `SequenceBuffer`, model, and `GestureGate` used by the app, and never read the IPN test split. Save reports under ignored `outputs/ipn_hands/experiments/` with archive, checkpoint and manifest hashes. The evaluated report is `runtime_validation_20261126_v2.json`.
 
-**Thresholds and selection, fixed before replay:** Compare confidence thresholds `[0.80, 0.85, 0.90, 0.95, 0.98]`; keep stable 150 ms, 3 predictions, cooldown 1,000 ms and background reset 300 ms fixed. Primary metric is event macro-recall by subject. Find the highest mean over the 7 validation subjects; retain thresholds within one subject-level standard error. Among retained thresholds choose the lowest false activation rate per background minute; tie-break higher mean event macro-recall, then lower threshold. Report event detection, misses, wrong-direction confirmations, duplicates, background activations, and signed/delayed end-to-confirmation latency. This is validation development evidence, not independent real-time acceptance.
+Use the per-gesture settings in `configs/ipn_hands_stream7.json`. Report event F1, misses, wrong labels, duplicates and false activations per background minute.
 
 - [x] Test event matching for correct direction, missed gestures, wrong direction, duplicate confirmations, and background false activation.
 - [ ] Run tests and confirm the pure scorer fails because it is absent.
@@ -74,4 +74,3 @@
 - [x] Test a tiny synthetic frame timeline against exact expected events and threshold selection.
 - [x] Run validation-only replay and confirm test arrays and test labels were excluded. Manifest validation checks metadata across splits.
 - [x] Update reports; do not claim webcam E2E and do not modify the final test report.
-

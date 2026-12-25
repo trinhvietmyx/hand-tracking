@@ -2,6 +2,10 @@
 
 Phiên thử sơ bộ gồm **60 lượt**, chia đều cho bốn hướng Throw và hai cử chỉ Zoom, cùng **5 phút nền**. Mỗi lượt có một nhãn dự kiến và hai mốc bấm tay. Dùng cùng khoảng cách, ánh sáng, góc máy và tay thuận khi so sánh hai cấu hình. Ghi các điều kiện này trong báo cáo. Kết quả một người mô tả phiên thử đó. Nghiệm thu cần các phiên độc lập theo [roadmap](REALTIME_EVALUATION.md#protocol-cần-chạy).
 
+## So sánh hai preset
+
+Chạy hai phiên riêng với cùng người và điều kiện. Mục 1 dùng baseline 0,99. Để thử E5 với nhánh nhận diện chuỗi, chạy `.\run.bat --config configs/ipn_hands_stream7_e5.json run --evaluation-log experiments/ipn_hands/realtime/e5_sequence_01.jsonl` với tên log mới cho từng phiên. Giữ Control OFF, dùng đúng log và CSV theo phiên. [Kết quả replay](STREAM7_E5_SEQUENCE.md).
+
 ## Thu phiên thử
 
 Mở [run.bat](../../run.bat) và chọn **1** để chạy mô hình IPN HandS 7 lớp. Menu in đường dẫn JSONL của phiên thử.
@@ -27,6 +31,8 @@ $report = Join-Path $root "$id-report.json"
 ```
 
 ## Thử hai cử chỉ nối tiếp
+
+Với E5, ghi riêng các lượt mở rồi chụm, chụm rồi mở, vuốt trái rồi lên và vuốt phải rồi trái. Dùng cùng thứ tự cho baseline. Đánh dấu thời gian từng động tác và kiểm tra hai sự kiện xác nhận đúng nhãn, đúng thứ tự, không lặp. Thử thêm một lượt mở rồi thu tay tự nhiên để kiểm tra kích hoạt nhầm. Trong log, `source=sequence_motion` cho biết xác nhận đến từ nhánh mới. Tách các lượt bổ sung khỏi 60 lượt đơn.
 
 Giữ tay trong khung hình và thử **Throw trái → Throw lên** liền nhau. Với Zoom ở mục **1**, thử mở rồi chụm ngón ngay để kiểm tra rằng chuyển động quay về không tạo thêm lệnh. Sau đó thử mở, giữ yên ngón tại chỗ khoảng nửa giây, rồi chụm để ra lệnh ngược. Giữ Control OFF và xem các sự kiện `gesture_confirmed` trong JSONL trước khi thử gửi lệnh lên ứng dụng.
 
