@@ -9,8 +9,11 @@ RIGHT_THROW_ASSIST_CONFIDENCE = 0.86
 RIGHT_THROW_CONFIRM_CONFIDENCE = 0.95
 HORIZONTAL_FLICK_CONFIDENCE = 0.97
 HORIZONTAL_FLICK_STABLE_MS = 50
+# Two directed samples on the 20 Hz grid can arrive 46-47 ms apart on Windows.
+HORIZONTAL_STROKE_STABLE_MS = 45
 HORIZONTAL_TURN_CONFIDENCE = 0.80
 COMPACT_HORIZONTAL_TURN_CONFIDENCE = 0.50
+LEFT_TURN_ONSET_CONFIDENCE = 0.45
 RIGHT_FLICK_STROKE_CONFIDENCE = 0.45
 HORIZONTAL_RETURN_GUARD_MS = 2000
 HORIZONTAL_RELEASE_MS = 200
@@ -300,7 +303,7 @@ class GestureGate:
             self._stroke = stroke
             self._stroke_since_ms = timestamp_ms
             return False
-        if stroke is None or timestamp_ms - self._stroke_since_ms < HORIZONTAL_FLICK_STABLE_MS:
+        if stroke is None or timestamp_ms - self._stroke_since_ms < HORIZONTAL_STROKE_STABLE_MS:
             return False
         # A return that started during cooldown must not fire when cooldown expires.
         if self._stroke_since_ms < self._last_confirmed_at_ms + self.config.cooldown_ms:
@@ -333,6 +336,7 @@ class GestureGate:
         horizontal_hand_still: bool | None = None,
         compact_horizontal_turn: bool = False,
         right_recovery_started_ms: float | None = None,
+        pinch_complete: bool = True,
     ) -> Gesture | None:
         recovered_right = (
             self._throw_motion_assist and label == Gesture.SWIPE_RIGHT
@@ -391,9 +395,14 @@ class GestureGate:
                 and horizontal_hand_still is False and not horizontal_return_pending):
             stroke_threshold = RIGHT_FLICK_STROKE_CONFIDENCE
         model_agrees = label == horizontal_stroke and stroke_threshold <= confidence <= 1.0
+        # Start timing a compact left turn before the model settles. A weak
+        # prediction may start the timer once, but can never confirm the turn.
+        left_onset = (label == horizontal_stroke == Gesture.SWIPE_LEFT
+                      and compact_horizontal_turn and horizontal_hand_still is False
+                      and self._stroke is None and LEFT_TURN_ONSET_CONFIDENCE <= confidence < stroke_threshold)
         if (not self._throw_motion_assist or startup_window or aperture_zoom is not None
                 or horizontal_stroke not in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT)
-                or (label != Gesture.BACKGROUND and not model_agrees)):
+                or (label != Gesture.BACKGROUND and not (model_agrees or left_onset))):
             horizontal_stroke = None
         if recovered_right and not returning and horizontal_stroke is None:
             if self._stroke_ready(Gesture.SWIPE_RIGHT, timestamp_ms):
@@ -474,6 +483,14 @@ class GestureGate:
             stable_required_ms = min(stable_required_ms, UP_MOTION_STABLE_MS)
         if stationary_wrist and not (fast_horizontal or right_assisted or down_assisted or vertical_assisted
                                      or (label in ZOOM_GESTURES and zoom_motion)):
+            # Holding the same Throw pose is not a release. A new directed
+            # stroke can still confirm through the independent stroke path.
+            if (self._throw_motion_assist and label == self._last_confirmed
+                    and label in (Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT)
+                    and horizontal_hand_still is not None):
+                self._clear_candidate()
+                self._background_since_ms = None
+                return None
             label = Gesture.BACKGROUND
         elif (label is None or self.rejects_up_motion(label, upward_motion or vertical_assisted)
               or (label in ZOOM_GESTURES and not zoom_motion)
@@ -570,6 +587,9 @@ class GestureGate:
             return None
         horizontal_after_up = False
         if reverse_zoom:
+            # Keep accumulating movement while the fingers approach the thumb.
+            if label == Gesture.ZOOM_OUT and not pinch_complete:
+                return None
             if (self._candidate_motion_count < 2 or not self._motion_is_recent(timestamp_ms)
                     or (waiting_for_release and timestamp_ms < self._blocked_until_ms - self.config.cooldown_ms
                         + min(GESTURE_SWITCH_DELAY_MS, self.config.cooldown_ms))):

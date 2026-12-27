@@ -173,6 +173,31 @@ class GateReplayTests(unittest.TestCase):
             self.assertEqual([(r["timestamp_ms"], r["gesture"]) for r in result],
                              [(50, first.name), (1250, reverse.name)])
 
+    def test_held_left_prediction_does_not_rearm_on_wrist_stillness(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        def left(t, still=False):
+            return dict(timestamp_ms=t, prediction="SWIPE_LEFT", confidence=0.998,
+                        stationary_wrist=still, horizontal_hand_still=still,
+                        clear_horizontal_motion=not still, recent_gesture_motion=not still)
+
+        first = [left(t) for t in (0, 50, 100)]
+        hold = [left(t, True) for t in range(300, 951, 50)]
+        returning = [left(t) for t in (1000, 1050, 1100)]
+        events = replay_gate_stream(first + hold + returning, config)
+        self.assertEqual([e["timestamp_ms"] for e in events], [100])
+        rest = [dict(timestamp_ms=t, prediction="BACKGROUND", confidence=0.999)
+                for t in (1150, 1300, 1450)]
+        fresh = [left(t) for t in (1500, 1550, 1600)]
+        self.assertEqual([e["timestamp_ms"] for e in replay_gate_stream(first + hold + rest + fresh, config)],
+                         [100, 1600])
+
+    def test_stroke_accepts_one_slightly_early_sample_but_not_a_short_burst(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        for duration, expected in ((31, []), (46, [46]), (50, [50])):
+            steps = [dict(timestamp_ms=t, prediction="BACKGROUND", confidence=0.65,
+                          horizontal_stroke=Gesture.SWIPE_LEFT) for t in (0, duration)]
+            self.assertEqual([r["timestamp_ms"] for r in replay_gate_stream(steps, config)], expected)
+
     def test_horizontal_return_requires_rest_or_directional_flick(self):
         config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
         for first, reverse in ((Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT),
@@ -234,6 +259,15 @@ class GateReplayTests(unittest.TestCase):
         self.assertEqual([r["gesture"] for r in replay_gate_stream(left + right, config)], ["SWIPE_LEFT"])
         self.assertEqual([r["gesture"] for r in replay_gate_stream(left + rest + right, config)],
                          ["SWIPE_LEFT", "SWIPE_RIGHT"])
+
+    def test_compact_left_can_start_weak_but_must_finish_above_threshold(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        for scores, expected in (((0.498, 0.648), [62]), ((0.49, 0.49), []),
+                                 ((0.40, 0.65), []), ((0.65, 0.49), [])):
+            steps = [dict(timestamp_ms=t, prediction="SWIPE_LEFT", confidence=score,
+                          horizontal_stroke=Gesture.SWIPE_LEFT, compact_horizontal_turn=True,
+                          horizontal_hand_still=False) for t, score in zip((0, 62), scores)]
+            self.assertEqual([r["timestamp_ms"] for r in replay_gate_stream(steps, config)], expected)
 
     def test_right_tracking_recovery_keeps_return_guard_and_other_labels(self):
         config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
@@ -604,6 +638,9 @@ class GateReplayTests(unittest.TestCase):
             (spread + pinch, [(100, "ZOOM_IN")]),
             (spread + hold[:4] + pinch, [(100, "ZOOM_IN")]),
             (spread + hold + brief_pinch, [(100, "ZOOM_IN")]),
+            (spread + hold + [dict(p, pinch_complete=False) for p in pinch], [(100, "ZOOM_IN")]),
+            (spread + hold + [dict(p, pinch_complete=i == 2) for i, p in enumerate(pinch)],
+             [(100, "ZOOM_IN"), (709, "ZOOM_OUT")]),
             (spread + hold + pinch, [(100, "ZOOM_IN"), (709, "ZOOM_OUT")]),
         ):
             with self.subTest(steps=len(steps), last_timestamp=steps[-1]["timestamp_ms"]):

@@ -16,7 +16,8 @@ from .camera import Camera
 from . import __version__
 from .config import ProjectConfig
 from .down_flick import DownFlickStream
-from .features import SequenceBuffer, _prediction_motion, extract_features, wrist_is_stationary, zoom_aperture_gesture
+from .features import (SequenceBuffer, _prediction_motion, extract_features, pinch_complete,
+                       wrist_is_stationary, zoom_aperture_gesture)
 from .finger_volume import FingerVolumeStream
 from .labels import Gesture, ZOOM_GESTURES
 from .landmarks import HandTracker
@@ -173,6 +174,8 @@ def run_preview(
         min_samples=min_samples,
     )
     frames = valid_frames = ready_count = 0
+    previous_hand = None
+    ambiguous_frame = False
     inference_times_ms = []
     processing_times_ms = []
     frame_intervals_ms = []
@@ -184,7 +187,7 @@ def run_preview(
     stop_reason = "frame_limit" if max_frames is not None else "window_or_hotkey"
     started = perf_counter()
     try:
-        with hotkeys, HandTracker(config.landmarker_path) as tracker, Camera(config) as camera:
+        with hotkeys, HandTracker(config.landmarker_path) as tracker, Camera(config, prefetch=not headless) as camera:
             started = perf_counter()
             if not headless:
                 cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
@@ -211,6 +214,8 @@ def run_preview(
                     control_enabled = not control_enabled
                     control_status = "ON" if control_enabled else "OFF"
                     buffer.reset()
+                    previous_hand = None
+                    ambiguous_frame = False
                     gate.reset()
                     if finger_stream is not None:
                         finger_stream.reset_for_control_toggle(frame.timestamp_ms)
@@ -241,11 +246,26 @@ def run_preview(
                         vector = extract_features(observation.landmarks_xy, (width, height))
                     except ValueError:
                         state = "invalid_landmarks"
-                if config.bridge_tracking_gap and state == "no_hand":
+                side = getattr(observation, "handedness", None)
+                if ambiguous_frame:
+                    # Only interpolate between nearby wrists of the same handedness.
+                    # The buffer also enforces the normal valid-to-valid time limit.
+                    previous_side, wrist = previous_hand
+                    if vector is None or side != previous_side or np.linalg.norm(vector[-2:] - wrist) > 0.10:
+                        buffer.reset()
+                    previous_hand = None
+                    ambiguous_frame = False
+                if (config.bridge_tracking_gap and state == "multiple_hands"
+                        and previous_hand is not None):
+                    ambiguous_frame = True
+                    sequence = None
+                elif config.bridge_tracking_gap and state == "no_hand":
                     buffer.bridge_missing(frame.timestamp_ms)
                     sequence = None
                 else:
                     sequence = buffer.push(frame.timestamp_ms, vector)
+                if not ambiguous_frame:
+                    previous_hand = (side, vector[-2:]) if vector is not None and side else None
                 prediction = None
                 inference_ms = None
                 finger_motion = None
@@ -346,6 +366,8 @@ def run_preview(
                                 label, confidence, frame.timestamp_ms,
                                 stationary_wrist=stationary_wrist,
                                 aperture_zoom=aperture_zoom,
+                                pinch_complete=(Gesture.ZOOM_OUT not in (label, aperture_zoom)
+                                                or pinch_complete(sequence)),
                                 down_return=down_return,
                                 strong_down_flick=strong_down_flick,
                                 startup_window=startup_window,

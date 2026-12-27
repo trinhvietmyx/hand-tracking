@@ -236,6 +236,33 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         self.assertEqual(result["sequences_ready"], 1)
         predict.assert_called_once()
 
+    def test_stream7_bridges_only_one_ambiguous_frame_with_continuous_hand(self):
+        config = replace(load_config(STREAM_CONFIG), finger_volume_stream=False)
+        image = np.zeros((480, 640, 3), dtype=np.uint8)
+        hand = SimpleNamespace(reason=None, landmarks_xy=np.ones((21, 2)), handedness="Right")
+        ambiguous = SimpleNamespace(reason="multiple_hands", landmarks_xy=None, handedness=None)
+        for count, gap, dx, side, expected in (
+            (1, 109, 0.03, "Right", 1), (2, 109, 0.03, "Right", 0),
+            (1, 111, 0.03, "Right", 0), (1, 109, 0.3, "Right", 0),
+            (1, 109, 0.03, "Left", 0),
+        ):
+            times = [*range(0, 650, 50), *[640, 680][:count], 600 + gap]
+            last = SimpleNamespace(reason=None, landmarks_xy=hand.landmarks_xy, handedness=side)
+            with (
+                self.subTest(count=count, gap=gap, dx=dx, side=side),
+                patch("hand_tracking.app.Camera") as camera,
+                patch("hand_tracking.app.HandTracker") as tracker,
+                patch("hand_tracking.app.extract_features",
+                      side_effect=[np.zeros(44)] * 13 + [np.r_[np.zeros(42), dx, 0]]),
+                patch.object(gesture_model, "load_gesture_model", return_value=(object(), 19)),
+                patch.object(gesture_model, "predict_gesture", return_value=(Gesture.BACKGROUND, 0.999)) as predict,
+            ):
+                camera.return_value.__enter__.return_value.read.side_effect = [CameraFrame(t, image) for t in times]
+                tracker.return_value.__enter__.return_value.detect.side_effect = [hand] * 13 + [ambiguous] * count + [last]
+                result = run_preview(config, headless=True, max_frames=len(times), predict=True)
+                self.assertEqual(result["sequences_ready"], expected)
+                self.assertEqual(predict.call_count, expected)
+
     def test_model_load_failure_is_written_as_failed_evaluation_session(self):
         config = load_config(STREAM_CONFIG)
 

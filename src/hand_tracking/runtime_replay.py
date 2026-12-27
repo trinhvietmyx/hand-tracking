@@ -14,7 +14,7 @@ from zipfile import ZipFile
 from .control import GestureGate
 from .dataset import load_split
 from .down_flick import DownFlickStream
-from .features import _prediction_motion, wrist_is_stationary, zoom_aperture_gesture
+from .features import _prediction_motion, pinch_complete, wrist_is_stationary, zoom_aperture_gesture
 from .finger_volume import FingerVolumeStream
 from .ipn_hands import SOURCE_FPS, _segments, action_label, frame_features, read_manifest, stream_window_samples
 from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verify_sources
@@ -277,6 +277,7 @@ def replay_gate_stream(stream: Iterable[dict], config) -> list[dict]:
             horizontal_hand_still=step.get("horizontal_hand_still"),
             compact_horizontal_turn=step.get("compact_horizontal_turn", False),
             right_recovery_started_ms=step.get("right_recovery_started_ms"),
+            pinch_complete=step.get("pinch_complete", True),
             vertical_flick=step.get("vertical_flick", False),
             down_return=step.get("down_return", False),
             strong_down_flick=step.get("strong_down_flick", False),
@@ -404,6 +405,8 @@ def _run_video(video: str, subject: str, frame_count: int, segments: list[tuple[
                 aperture_zoom = zoom_aperture_gesture(sequences[index], config.sample_rate_hz)
                 if aperture_zoom is not None:
                     step["aperture_zoom"] = aperture_zoom.name
+            if label == Gesture.ZOOM_OUT or step.get("aperture_zoom") == "ZOOM_OUT":
+                step["pinch_complete"] = pinch_complete(sequences[index])
     if config.finger_volume_stream or config.throw_motion_assist or config.sequence_motion:
         _add_landmark_motion(stream, frames, video, timeline, config)
     return events, stream, background_ms, {

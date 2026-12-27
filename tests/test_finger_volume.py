@@ -72,6 +72,24 @@ class FingerVolumeTests(unittest.TestCase):
         ]
         self.assertEqual(results, [Gesture.ZOOM_IN, Gesture.ZOOM_OUT])
 
+    def test_paused_pinch_requires_a_tight_finish_and_steady_wrist(self):
+        for gap, drift, fold, expected in ((0.14, 0.01, 0.26, [Gesture.ZOOM_OUT]),
+                                           (0.23, 0.01, 0.26, []), (0.14, 0.03, 0.26, []),
+                                           (0.14, 0.01, 0.48, [])):
+            stream = FingerVolumeStream()
+            spread = (0.1, 0.1, 0.1, 0.5, 0.9, 1.3, 1.45) + (1.45,) * 22
+            distances = spread + (1.0,) * 11 + (0.72, 0.45, gap, gap, gap)
+            results = []
+            for i, distance in enumerate(distances):
+                progress = 0 if i < len(spread) else (1.45 - distance) / (1.45 - gap)
+                vector = _pose(distance, 0.5 + drift * progress)
+                vector[26] = 0.5
+                vector[32] -= fold * progress
+                gesture = stream.push(i * 50, vector)
+                if i >= len(spread) and gesture is not None:
+                    results.append(gesture)
+            self.assertEqual(results, expected)
+
     def test_pinch_can_start_from_a_held_spread_that_did_not_confirm(self):
         for intermediate, expected in (((), [Gesture.ZOOM_OUT]), ((0.80, 0.65), [])):
             with self.subTest(intermediate=intermediate):
