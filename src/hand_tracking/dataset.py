@@ -125,8 +125,6 @@ class DatasetStore:
         import cv2
 
         label = Gesture(label)
-        if label.name not in CLASS_NAMES:
-            raise DatasetError("Legacy recordings only support the original five classes.")
         _validate_arrays(clip.features, clip.frame_timestamps_ms, clip.landmarks_xy,
                          clip.sample_timestamps_ms, self.config)
         if not clip.frames or len(clip.frames) != len(clip.frame_timestamps_ms):

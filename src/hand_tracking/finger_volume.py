@@ -12,6 +12,7 @@ MAX_FRAME_GAP_MS = 110
 POSE_HOLD_MS = 65
 END_HOLD_MS = 35
 MAX_TRANSITION_MS = 525
+MAX_PAUSED_PINCH_MS = 900
 MAX_OPENING_MS = 1550
 MIN_PINCH_MOVEMENT_MS = 90
 PINCH_AFTER_SPREAD_MS = 750
@@ -137,6 +138,8 @@ class FingerVolumeStream:
         origin, direction = transition.origin, transition.direction
         opening_from_pinch = direction > 0 and origin.aperture <= 0.40
         time_limit = MAX_OPENING_MS if opening_from_pinch else MAX_TRANSITION_MS
+        if direction < 0 and origin.timestamp_ms - self._last_spread_ms >= PINCH_AFTER_SPREAD_MS:
+            time_limit = MAX_PAUSED_PINCH_MS
         if transition.from_unconfirmed_spread:
             time_limit = MAX_PINCH_FROM_UNCONFIRMED_SPREAD_MS
         at_destination = pose == direction == self._pose
@@ -158,9 +161,14 @@ class FingerVolumeStream:
             return None
         if direction < 0 and sample.middle_gap > MAX_PINCHED_MIDDLE_GAP:
             return None
-        if direction < 0 and origin.outer_finger_reach - sample.outer_finger_reach >= max(
-            MIN_OUTER_FINGER_FOLD, OUTER_FINGER_FOLD_FRACTION * origin.outer_finger_reach,
-        ):
+        paused_pinch = direction < 0 and motion_ms > MAX_TRANSITION_MS
+        if paused_pinch and (max(sample.index_gap, sample.middle_gap) > 0.22 or wrist_travel > 0.020):
+            return None
+        fold_limit = max(MIN_OUTER_FINGER_FOLD, OUTER_FINGER_FOLD_FRACTION * origin.outer_finger_reach)
+        if paused_pinch and origin.outer_finger_reach <= 0.75:
+            # Fingers already curled at the start can settle during a long pinch.
+            fold_limit = max(fold_limit, 0.30)
+        if direction < 0 and origin.outer_finger_reach - sample.outer_finger_reach >= fold_limit:
             # Closing the whole hand can resemble a pinch even with a steady wrist.
             self._transition = None
             return None

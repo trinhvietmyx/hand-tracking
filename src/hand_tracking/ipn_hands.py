@@ -18,8 +18,7 @@ from .features import FEATURE_VERSION, SequenceBuffer, extract_features
 from .ipn_sources import checksum, source_archive, verify_mediapipe_hands, verify_sources
 from .labels import Gesture
 
-PROTOCOL_VERSION = "ipn_hands_actions_causal_v1"
-ZOOM_PROTOCOL_VERSION = "ipn_hands_zoom_actions_causal_v1"
+PROTOCOL_VERSION = "ipn_hands_zoom_actions_causal_v1"
 STREAM_PROTOCOL_VERSION = "ipn_hands_zoom_stream_training_v1"
 CONTINUOUS_PROTOCOL_VERSION = "ipn_hands_zoom_continuous_training_v1"
 SOURCE_FPS = 30
@@ -65,13 +64,13 @@ def preparation_protocol(config) -> str:
         return CONTINUOUS_PROTOCOL_VERSION
     if config.ipn_stream_training:
         return STREAM_PROTOCOL_VERSION
-    return ZOOM_PROTOCOL_VERSION if config.includes_zoom else PROTOCOL_VERSION
+    return PROTOCOL_VERSION
 
 
-def action_label(source_id: int, *, mirror: bool, include_zoom: bool = False) -> Gesture:
+def action_label(source_id: int, *, mirror: bool) -> Gesture:
     if not 0 <= source_id < len(EXPECTED_CODES):
         raise ValueError("Unknown IPN HandS class ID.")
-    if include_zoom and source_id in ZOOM_LABELS:
+    if source_id in ZOOM_LABELS:
         return ZOOM_LABELS[source_id]
     horizontal = {7: Gesture.SWIPE_LEFT, 8: Gesture.SWIPE_RIGHT}
     if not mirror:
@@ -81,14 +80,13 @@ def action_label(source_id: int, *, mirror: bool, include_zoom: bool = False) ->
     )
 
 
-def ipn_display_names(*, mirror: bool, include_zoom: bool = False) -> dict[Gesture, str]:
+def ipn_display_names(*, mirror: bool) -> dict[Gesture, str]:
     """Name the active application outputs using the source annotations."""
     source_names = {5: "Throw up", 6: "Throw down", 7: "Throw left", 8: "Throw right"}
-    if include_zoom:
-        source_names.update({12: "Zoom in", 13: "Zoom out"})
+    source_names.update({12: "Zoom in", 13: "Zoom out"})
     names = {Gesture.BACKGROUND: f"{EXPECTED_CODES[0]} - Non-gesture / other"}
     names.update({
-        action_label(source_id, mirror=mirror, include_zoom=include_zoom): f"{EXPECTED_CODES[source_id]} - {name}"
+        action_label(source_id, mirror=mirror): f"{EXPECTED_CODES[source_id]} - {name}"
         for source_id, name in source_names.items()
     })
     return names
@@ -294,7 +292,7 @@ def prepare_dataset(config, *, validation_subjects=7, seed=42) -> dict:
     landmark_archive_name, _ = LANDMARK_ARCHIVES[config.landmark_source]
     annotation_path = source_archive(config.raw_dir, "IPN_HandS_annotations.zip")
     landmark_path = source_archive(config.raw_dir, landmark_archive_name)
-    target_ids = DIRECTION_IDS | ZOOM_LABELS.keys() if config.includes_zoom else DIRECTION_IDS
+    target_ids = DIRECTION_IDS | ZOOM_LABELS.keys()
     class_names = config.class_names
     window_frames = math.ceil((config.sequence_length - 1) * SOURCE_FPS / config.sample_rate_hz) + 1
     with ZipFile(annotation_path) as annotations, ZipFile(landmark_path) as landmarks:
@@ -343,7 +341,7 @@ def prepare_dataset(config, *, validation_subjects=7, seed=42) -> dict:
                         frames, video, timeline, segments, target_ids, window_frames, split, config, excluded,
                     )
                 for source, start, end, endpoint, sequence in samples:
-                    label = action_label(source, mirror=config.mirror, include_zoom=config.includes_zoom)
+                    label = action_label(source, mirror=config.mirror)
                     if continuous:
                         history = timeline[max(0, endpoint - window_frames):endpoint]
                         prior_actions = (set(history) & target_ids) - {source}
@@ -426,8 +424,7 @@ def read_manifest(config) -> dict:
                 or row["split"] != manifest["video_splits"].get(row["session_id"])
                 or not 0 <= row["label_id"] < config.num_classes
                 or row["label"] != config.class_names[row["label_id"]]
-                or row["label_id"] != int(action_label(row["source_label_id"], mirror=config.mirror,
-                                                       include_zoom=config.includes_zoom))):
+                or row["label_id"] != int(action_label(row["source_label_id"], mirror=config.mirror))):
             raise ValueError("Invalid IPN manifest record or subject leakage.")
         identifiers.add(row["clip_id"])
     return manifest

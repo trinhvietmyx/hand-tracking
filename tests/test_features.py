@@ -95,6 +95,16 @@ class FeatureTests(unittest.TestCase):
             stream.push(timestamp, pose(amount, reach=1.64))
             self.assertFalse(stream.strong)
 
+        for dx, dy, reach, expected in ((0.04, -0.15, 2.1, True), (0.04, 0.15, 2.1, False),
+                                        (0.14, -0.15, 2.1, False), (0.04, -0.15, 1.4, False)):
+            stream.reset()
+            stream.push(0, pose(0))
+            stream.push(50, pose(0))
+            extended = pose(1, reach)
+            extended[-2:] = dx, dy
+            self.assertFalse(stream.push(100, extended))
+            self.assertEqual(stream.push(150, extended), expected)
+
         for interruption in ("one_frame", "two_frames", "different_position"):
             with self.subTest(interruption=interruption):
                 stream.reset()
@@ -184,6 +194,78 @@ class FeatureTests(unittest.TestCase):
             self.assertEqual(features.horizontal_stroke(seq, direction, 20), direction)
             self.assertIsNone(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20))
             self.assertIsNone(features.horizontal_stroke(seq[::-1], direction, 20))
+
+    def test_right_extension_with_stationary_wrist_requires_fold_and_aligned_tips(self):
+        seq = np.zeros((20, 44), dtype=np.float32)
+        tips = np.array([16, 24, 32, 40])
+        seq[:, tips] = -0.10
+        seq[:, tips + 1] = 0.40
+        seq[-4:, tips] = 0.96
+        seq[-4:, tips + 1] = -0.32
+        self.assertEqual(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20), Gesture.SWIPE_RIGHT)
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        motion = features._prediction_motion(seq, Gesture.SWIPE_RIGHT, config, startup_window=False)
+        self.assertEqual(motion.get("horizontal_stroke"), Gesture.SWIPE_RIGHT)
+        self.assertTrue(motion.get("compact_horizontal_turn"))
+        self.assertFalse(features.compact_horizontal_turn(seq[::-1], Gesture.SWIPE_RIGHT, 20))
+        for index, value in ((40, 0.2), (-1, 0.1), (-2, -0.07)):
+            other = seq.copy()
+            other[-4:, index] = value
+            self.assertIsNone(features.horizontal_stroke(other, Gesture.BACKGROUND, 20))
+            self.assertFalse(features.compact_horizontal_turn(other, Gesture.SWIPE_RIGHT, 20))
+
+    def test_left_extension_from_folded_hand_with_little_wrist_travel(self):
+        seq = np.zeros((20, 44), dtype=np.float32)
+        tips = np.array([16, 24, 32, 40])
+        seq[:, tips] = -0.2
+        seq[:, tips + 1] = 0.30
+        seq[-5:, tips] = -1.0
+        seq[-5:, tips + 1] = -0.15
+        seq[-5:, -2] = 0.025
+        self.assertEqual(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20), Gesture.SWIPE_LEFT)
+        short_pinky = seq.copy()
+        short_pinky[-5:, 40] = -0.63
+        self.assertEqual(features.horizontal_stroke(short_pinky, Gesture.BACKGROUND, 20), Gesture.SWIPE_LEFT)
+        relaxed = seq.copy()
+        relaxed[:-5, tips + 1] = 0.11
+        self.assertIsNone(features.horizontal_stroke(relaxed, Gesture.BACKGROUND, 20))
+        for other in (seq[::-1], seq[-1:].repeat(20, axis=0)):
+            self.assertIsNone(features.horizontal_stroke(other, Gesture.BACKGROUND, 20))
+        for index, value in ((40, 0), (40, -0.55), (-1, 0.12), (-2, 0.10)):
+            changed = seq.copy()
+            changed[-5:, index] = value
+            self.assertIsNone(features.horizontal_stroke(changed, Gesture.BACKGROUND, 20))
+
+    def test_pinch_requires_both_fingers_close_to_thumb(self):
+        seq = np.zeros((20, 44), dtype=np.float32)
+        seq[:, 16] = np.linspace(1.7, 0.54, 20)
+        seq[:, 24] = np.linspace(1.8, 0.87, 20)
+        self.assertFalse(features.pinch_complete(seq))
+        seq[-1, 16] = 0.12
+        self.assertFalse(features.pinch_complete(seq))
+        seq[-1, 24] = 0.42
+        self.assertTrue(features.pinch_complete(seq))
+
+    def test_background_right_turn_requires_wrist_and_four_extended_fingers(self):
+        seq = np.zeros((20, 44), dtype=np.float32)
+        tips = [16, 24, 32, 40]
+        seq[-8:, tips] = np.linspace(-0.2, 1.05, 8)[:, None]
+        seq[-8:, -2] = np.linspace(0, 0.05, 8)
+        self.assertEqual(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20), Gesture.SWIPE_RIGHT)
+        for other in (seq[::-1], seq[-1:].repeat(20, axis=0)):
+            self.assertIsNone(features.horizontal_stroke(other, Gesture.BACKGROUND, 20))
+        open_palm = seq.copy()
+        open_palm[:-2, [17, 25, 33, 41]] = -1.0
+        self.assertIsNone(features.horizontal_stroke(open_palm, Gesture.BACKGROUND, 20))
+        self.assertIsNone(features.horizontal_stroke(seq, Gesture.SWIPE_LEFT, 20))
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
+        motion = features._prediction_motion(seq, Gesture.BACKGROUND, config, startup_window=True)
+        self.assertNotIn("horizontal_stroke", motion)
+        seq[:, -2] = 0
+        self.assertIsNone(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20))
+        seq[-8:, -2] = np.linspace(0, 0.05, 8)
+        seq[:, 40] = 0
+        self.assertIsNone(features.horizontal_stroke(seq, Gesture.BACKGROUND, 20))
 
     def test_horizontal_release_requires_still_wrist_and_fingertips(self):
         seq = np.zeros((20, 44), dtype=np.float32)

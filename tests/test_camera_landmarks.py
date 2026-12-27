@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 import tempfile
+from threading import Event, Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -58,6 +59,64 @@ class CameraTests(unittest.TestCase):
             with self.camera_type(load_config(CONFIG)) as stream:
                 frame = stream.read()
                 np.testing.assert_array_equal(frame.image[0, 0], [4, 5, 6])
+        self.assertTrue(capture.released)
+
+    def test_prefetch_replaces_stale_frames_when_processing_falls_behind(self):
+        frames = [np.full((2, 2, 3), i, dtype=np.uint8) for i in range(4)]
+        drained = Event()
+        capture = FakeCapture(frames)
+        read = capture.read
+
+        def observe():
+            success, frame = read()
+            if not success:
+                drained.set()
+            return success, frame
+
+        capture.read = observe
+        with patch("cv2.VideoCapture", return_value=capture):
+            with self.camera_type(load_config(CONFIG), prefetch=True) as stream:
+                first = stream.read()
+                self.assertTrue(drained.wait(2))
+                latest = stream.read()
+                self.assertEqual(latest.image[0, 0, 0], 3)
+                self.assertGreater(latest.timestamp_ms, first.timestamp_ms)
+                with self.assertRaises(camera.CameraError):
+                    stream.read()
+        self.assertTrue(capture.released)
+
+    def test_close_waits_for_inflight_read_before_releasing_capture(self):
+        image = np.zeros((2, 2, 3), dtype=np.uint8)
+        reading, resume = Event(), Event()
+        capture = FakeCapture()
+        first = True
+
+        def read():
+            nonlocal first
+            if first:
+                first = False
+            else:
+                reading.set()
+                resume.wait(2)
+            return True, image
+
+        capture.read = read
+        with patch("cv2.VideoCapture", return_value=capture):
+            with self.camera_type(load_config(CONFIG), prefetch=True) as stream:
+                stream.read()
+                self.assertTrue(reading.wait(2))
+                closer = Thread(target=stream.close)
+                closer.start()
+                try:
+                    with stream._ready:
+                        self.assertTrue(stream._ready.wait_for(lambda: stream._stopping, timeout=1))
+                    self.assertFalse(capture.released)
+                finally:
+                    resume.set()
+                    closer.join(2)
+                self.assertFalse(closer.is_alive())
+                with self.assertRaises(camera.CameraError):
+                    stream.read()
         self.assertTrue(capture.released)
 
     def test_release_camera_when_frame_read_fails(self):

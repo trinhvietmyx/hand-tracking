@@ -16,13 +16,15 @@ from .camera import Camera
 from . import __version__
 from .config import ProjectConfig
 from .down_flick import DownFlickStream
-from .features import SequenceBuffer, _prediction_motion, extract_features, wrist_is_stationary, zoom_aperture_gesture
+from .features import (SequenceBuffer, _prediction_motion, extract_features, pinch_complete,
+                       wrist_is_stationary, zoom_aperture_gesture)
 from .finger_volume import FingerVolumeStream
 from .labels import Gesture, ZOOM_GESTURES
 from .landmarks import HandTracker
 from .preview import HAND_CONNECTIONS as HAND_CONNECTIONS
 from .preview import draw_preview, poll_key
 from .right_recovery import RightRecovery
+from .sequence_motion import SequenceMotion
 from .runtime_evaluation import RuntimeEventLog
 
 
@@ -65,6 +67,8 @@ def _runtime_log_metadata(config: ProjectConfig, path: Path) -> dict:
         "hidden_size": config.hidden_size,
         "num_layers": config.num_layers,
         "confidence_threshold": config.confidence_threshold,
+        "gesture_gate": getattr(config, "gesture_gate", None),
+        "sequence_motion": getattr(config, "sequence_motion", False),
         "stationary_wrist_threshold": config.stationary_wrist_threshold,
         "up_motion_min_displacement": config.up_motion_min_displacement,
         "up_motion_confidence_threshold": config.up_motion_confidence_threshold,
@@ -141,7 +145,7 @@ def run_preview(
             if config.dataset_source == "ipn_hands":
                 from .ipn_hands import ipn_display_names
 
-                display_names = ipn_display_names(mirror=config.mirror, include_zoom=config.includes_zoom)
+                display_names = ipn_display_names(mirror=config.mirror)
             last_confirmed = "-"
             confirmed_count = 0
             footer = "Control OFF | Now: Collecting samples... | Last confirmed: - (0)"
@@ -162,6 +166,7 @@ def run_preview(
     finger_stream = FingerVolumeStream() if predict and config.finger_volume_stream else None
     down_stream = DownFlickStream() if predict and config.throw_motion_assist else None
     right_recovery = RightRecovery() if down_stream is not None else None
+    short_stream = SequenceMotion() if predict and getattr(config, "sequence_motion", False) else None
     min_samples = (config.startup_min_samples or config.sequence_length) if predict else config.sequence_length
     buffer = SequenceBuffer(
         config.sequence_length, config.sample_rate_hz,
@@ -169,6 +174,8 @@ def run_preview(
         min_samples=min_samples,
     )
     frames = valid_frames = ready_count = 0
+    previous_hand = None
+    ambiguous_frame = False
     inference_times_ms = []
     processing_times_ms = []
     frame_intervals_ms = []
@@ -180,7 +187,7 @@ def run_preview(
     stop_reason = "frame_limit" if max_frames is not None else "window_or_hotkey"
     started = perf_counter()
     try:
-        with hotkeys, HandTracker(config.landmarker_path) as tracker, Camera(config) as camera:
+        with hotkeys, HandTracker(config.landmarker_path) as tracker, Camera(config, prefetch=not headless) as camera:
             started = perf_counter()
             if not headless:
                 cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
@@ -207,6 +214,8 @@ def run_preview(
                     control_enabled = not control_enabled
                     control_status = "ON" if control_enabled else "OFF"
                     buffer.reset()
+                    previous_hand = None
+                    ambiguous_frame = False
                     gate.reset()
                     if finger_stream is not None:
                         finger_stream.reset_for_control_toggle(frame.timestamp_ms)
@@ -214,6 +223,8 @@ def run_preview(
                         down_stream.reset()
                     if right_recovery is not None:
                         right_recovery.reset()
+                    if short_stream is not None:
+                        short_stream.reset()
                     last_confirmed = "-"
                     footer = (
                         f"Control {control_status} | Now: Collecting samples... | "
@@ -235,14 +246,30 @@ def run_preview(
                         vector = extract_features(observation.landmarks_xy, (width, height))
                     except ValueError:
                         state = "invalid_landmarks"
-                if config.bridge_tracking_gap and state == "no_hand":
+                side = getattr(observation, "handedness", None)
+                if ambiguous_frame:
+                    # Only interpolate between nearby wrists of the same handedness.
+                    # The buffer also enforces the normal valid-to-valid time limit.
+                    previous_side, wrist = previous_hand
+                    if vector is None or side != previous_side or np.linalg.norm(vector[-2:] - wrist) > 0.10:
+                        buffer.reset()
+                    previous_hand = None
+                    ambiguous_frame = False
+                if (config.bridge_tracking_gap and state == "multiple_hands"
+                        and previous_hand is not None):
+                    ambiguous_frame = True
+                    sequence = None
+                elif config.bridge_tracking_gap and state == "no_hand":
                     buffer.bridge_missing(frame.timestamp_ms)
                     sequence = None
                 else:
                     sequence = buffer.push(frame.timestamp_ms, vector)
+                if not ambiguous_frame:
+                    previous_hand = (side, vector[-2:]) if vector is not None and side else None
                 prediction = None
                 inference_ms = None
                 finger_motion = None
+                sequence_motion = None
                 down_motion = False
                 down_return = False
                 strong_down_flick = False
@@ -274,6 +301,16 @@ def run_preview(
                             confirmed = gate.confirm_finger_volume(finger_motion, frame.timestamp_ms)
                             if confirmed is not None:
                                 confirmation_source = "finger_motion"
+                    if short_stream is not None:
+                        if state in ("invalid_landmarks", "multiple_hands"):
+                            short_stream.reset()
+                        stroke = short_stream.push(frame.timestamp_ms, vector)
+                        sequence_motion = stroke
+                        if confirmed is None and stroke is not None:
+                            confirmed = gate.confirm_sequence_motion(
+                                stroke, frame.timestamp_ms, startup=short_stream.startup)
+                            if confirmed is not None:
+                                confirmation_source = "sequence_motion"
                     if confirmed is None and sequence is not None:
                         inference_started_ns = perf_counter_ns()
                         model_prediction = predict_gesture(model, sequence)
@@ -329,6 +366,8 @@ def run_preview(
                                 label, confidence, frame.timestamp_ms,
                                 stationary_wrist=stationary_wrist,
                                 aperture_zoom=aperture_zoom,
+                                pinch_complete=(Gesture.ZOOM_OUT not in (label, aperture_zoom)
+                                                or pinch_complete(sequence)),
                                 down_return=down_return,
                                 strong_down_flick=strong_down_flick,
                                 startup_window=startup_window,
@@ -439,6 +478,7 @@ def run_preview(
                         sequence_ready=sequence is not None,
                         prediction=prediction,
                         finger_motion=finger_motion.name if finger_motion is not None else None,
+                        sequence_motion=sequence_motion.name if sequence_motion is not None else None,
                         down_flick=down_motion,
                         strong_down_flick=strong_down_flick,
                         down_return=down_return,

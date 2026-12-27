@@ -129,8 +129,11 @@ class DownFlickStream:
         origin = self._origin
         if origin is None:
             return False
+        dx, dy = pose.wrist_x - origin.wrist_x, pose.wrist_y - origin.wrist_y
+        # Rotating the fingers sharply down can lift the wrist above the palm.
+        lifted_wrist = pose.extended and pose.strongly_extended and abs(dx) <= 0.075 and -0.18 <= dy < 0
         if (timestamp_ms - origin.timestamp_ms > MAX_STROKE_MS
-                or hypot(pose.wrist_x - origin.wrist_x, pose.wrist_y - origin.wrist_y) > 0.10):
+                or (hypot(dx, dy) > 0.10 and not lifted_wrist)):
             self._origin = None
             self._extension_since = None
             return False

@@ -163,7 +163,7 @@ def _write_sequence_figures(raw_dir: Path, summary: dict, destination: Path) -> 
     return [sequence_path, trajectory_path]
 
 
-def run_analysis(project_root: str | Path, config_path: str = "configs/ipn_hands.json") -> dict:
+def run_analysis(project_root: str | Path, config_path: str = "configs/ipn_hands_stream7.json") -> dict:
     root = Path(project_root).resolve()
     config = load_config(root / config_path)
     output_dir = config.output_dir / "dataset_analysis"
@@ -191,7 +191,7 @@ def run_analysis(project_root: str | Path, config_path: str = "configs/ipn_hands
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-root", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--config", default="configs/ipn_hands.json")
+    parser.add_argument("--config", default="configs/ipn_hands_stream7.json")
     args = parser.parse_args()
     summary = run_analysis(args.project_root, args.config)
     print(json.dumps({

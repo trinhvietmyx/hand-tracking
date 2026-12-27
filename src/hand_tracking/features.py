@@ -80,19 +80,43 @@ def clear_horizontal_wrist_motion(
     )
 
 
+def _right_extension(reach: np.ndarray, start: np.ndarray, end: np.ndarray,
+                     travel: float, dx: float, dy: float) -> bool:
+    """Check all four fingers even when the wrist only pivots in place."""
+    start_x, start_y = start
+    weakest = reach[-2:, :, 0].min()
+    pivot = dx >= -0.015 and start_y >= 0.20 and end[0] >= 0.88 and weakest >= 0.60
+    return bool(abs(dy) <= 0.045 and (dx >= 0.015 or pivot)
+                and np.linalg.norm(start) <= 0.55 and start_x <= 0.15
+                and end[0] >= max(0.75, 1.45 * abs(end[1]))
+                and end[0] - start_x >= max(0.90, 0.75 * travel)
+                and weakest >= 0.50)
+
+
 def horizontal_stroke(sequence: np.ndarray, label: Gesture, sample_rate_hz: int) -> Gesture | None:
-    """Detect an open palm sweep or a finger turn agreeing with the classifier."""
+    """Detect a palm sweep, a supported turn or a coordinated finger extension."""
     recent = sequence[-(math.floor(0.350 * sample_rate_hz) + 1):]
     if len(recent) < 5 or label not in (Gesture.BACKGROUND, Gesture.SWIPE_LEFT, Gesture.SWIPE_RIGHT):
         return None
     wrist = recent[:, -2:]
     dx, dy = wrist[-2:].mean(axis=0) - wrist[:2].mean(axis=0)
     sweep = abs(dx) >= max(0.15, 2.5 * abs(dy))
-    if not sweep and label == Gesture.BACKGROUND:
-        return None
     points = recent[:, :42].reshape(-1, 21, 2)
     reach = points[:, [8, 12, 16, 20]] - points[:, [5, 9, 13, 17]]
     end = reach[-2:].mean(axis=(0, 1))
+    if label == Gesture.BACKGROUND and abs(dy) <= 0.045:
+        # A folded hand can extend left while the wrist rotates in place.
+        start = reach[:2].mean(axis=(0, 1))
+        start_x, start_y = start
+        travel = np.abs(np.diff(reach[:, :, 0].mean(axis=1))).sum()
+        if np.linalg.norm(start) <= 0.55:
+            if (-0.10 <= dx <= 0.045 and start_y >= 0.15
+                    and -end[0] >= max(0.80, 1.6 * abs(end[1]))
+                    and start_x - end[0] >= max(0.60, 0.75 * travel)
+                    and np.all(reach[-2:, :, 0] <= -0.60)):
+                return Gesture.SWIPE_LEFT
+        if _right_extension(reach, start, end, travel, dx, dy):
+            return Gesture.SWIPE_RIGHT
     if sweep and -end[1] >= max(0.70, abs(end[0])):
         # Require sustained travel, not a tracking jump or a reversal.
         steps = np.abs(np.diff(wrist[:, 0]))
@@ -118,13 +142,17 @@ def compact_horizontal_turn(sequence: np.ndarray, gesture: Gesture, sample_rate_
         return False
     direction = -1 if gesture == Gesture.SWIPE_LEFT else 1
     points = recent[:, :42].reshape(-1, 21, 2)
-    reach = (points[:, [8, 12, 16, 20]] - points[:, [5, 9, 13, 17]]).mean(axis=1)
+    fingers = points[:, [8, 12, 16, 20]] - points[:, [5, 9, 13, 17]]
+    reach = fingers.mean(axis=1)
     end = reach[-2:].mean(axis=0)
     end_x, end_y = end
-    turn_x, turn_y = end - reach[:2].mean(axis=0)
+    start = reach[:2].mean(axis=0)
+    turn_x, turn_y = end - start
     along = direction * turn_x
     travel = np.abs(np.diff(reach[:, 0])).sum()
-    wrist_dx = recent[-2:, -2].mean() - recent[:2, -2].mean()
+    wrist_dx, wrist_dy = recent[-2:, -2:].mean(axis=0) - recent[:2, -2:].mean(axis=0)
+    if gesture == Gesture.SWIPE_RIGHT and _right_extension(fingers, start, end, travel, wrist_dx, wrist_dy):
+        return True
     return bool(direction * end_x >= max(1.0, 1.8 * abs(end_y))
                 and along >= max(0.62, 1.8 * abs(turn_y), 0.73 * travel)
                 and direction * wrist_dx >= -0.075)
@@ -280,6 +308,13 @@ def wrist_up_motion(
 def _zoom_finger_distances(sequence: np.ndarray) -> np.ndarray:
     points = sequence[:, :42].reshape(-1, 21, 2)
     return np.linalg.norm(points[:, [8, 12]] - points[:, 4:5], axis=2).mean(axis=1)
+
+
+def pinch_complete(sequence: np.ndarray) -> bool:
+    """Check the final thumb gaps in palm units, independent of movement speed."""
+    points = sequence[-1, :42].reshape(21, 2)
+    index, middle = np.linalg.norm(points[[8, 12]] - points[4], axis=1)
+    return bool(index <= 0.32 and middle <= 0.55)
 
 
 def zoom_aperture_gesture(sequence: np.ndarray, sample_rate_hz: int) -> Gesture | None:

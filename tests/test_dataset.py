@@ -24,11 +24,11 @@ def temporary_config(root):
 
 def example_clip():
     return dataset.RecordedClip(
-        features=np.tile(np.arange(44, dtype=np.float32), (30, 1)),
-        frames=[np.full((48, 64, 3), index * 5, dtype=np.uint8) for index in range(30)],
-        frame_timestamps_ms=np.arange(30, dtype=np.float64) * 50,
-        landmarks_xy=np.full((30, 21, 2), 0.25, dtype=np.float32),
-        sample_timestamps_ms=np.arange(30, dtype=np.float64) * 50,
+        features=np.tile(np.arange(44, dtype=np.float32), (20, 1)),
+        frames=[np.full((48, 64, 3), index * 5, dtype=np.uint8) for index in range(20)],
+        frame_timestamps_ms=np.arange(20, dtype=np.float64) * 50,
+        landmarks_xy=np.full((20, 21, 2), 0.25, dtype=np.float32),
+        sample_timestamps_ms=np.arange(20, dtype=np.float64) * 50,
     )
 
 
@@ -44,7 +44,7 @@ class DatasetTests(unittest.TestCase):
         store = dataset.DatasetStore(self.config, "pilot_01", "train")
         record = store.save(example_clip(), Gesture.SWIPE_LEFT)
         X, y, records = dataset.load_split(self.config, "train")
-        self.assertEqual(X.shape, (1, 30, 44))
+        self.assertEqual(X.shape, (1, 20, 44))
         self.assertEqual(X.dtype, np.dtype("float32"))
         self.assertEqual(y.tolist(), [1])
         np.testing.assert_array_equal(X[0, 0], np.arange(44))
@@ -54,12 +54,12 @@ class DatasetTests(unittest.TestCase):
             success, frame = video.read()
             self.assertTrue(success)
             self.assertEqual(frame.shape, (48, 64, 3))
-            self.assertEqual(int(video.get(cv2.CAP_PROP_FRAME_COUNT)), 30)
+            self.assertEqual(int(video.get(cv2.CAP_PROP_FRAME_COUNT)), 20)
         finally:
             video.release()
         with np.load(self.root / record["processed_path"], allow_pickle=False) as archive:
-            np.testing.assert_array_equal(archive["frame_timestamps_ms"], np.arange(30) * 50)
-            self.assertEqual(archive["landmarks_xy"].shape, (30, 21, 2))
+            np.testing.assert_array_equal(archive["frame_timestamps_ms"], np.arange(20) * 50)
+            self.assertEqual(archive["landmarks_xy"].shape, (20, 21, 2))
 
     def test_resume_counts_saved_clips_without_overwriting_them(self):
         store = dataset.DatasetStore(self.config, "pilot_01", "train")
