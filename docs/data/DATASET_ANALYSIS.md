@@ -1,6 +1,6 @@
 # Phân tích bộ dữ liệu IPN HandS
 
-Cập nhật: 26/11/2026. Phân tích này dùng ba archive nguồn đã pin và manifest được chuẩn bị trong dự án. Báo cáo JSON đầy đủ, gồm kết quả theo từng split, nằm trong `experiments/ipn_hands/motion/dataset_analysis/analysis.json`. Notebook có cell tái chạy toàn bộ phân tích là [notebooks/04_ipn_dataset_analysis.ipynb](../../notebooks/04_ipn_dataset_analysis.ipynb).
+Phân tích dùng ba tệp ZIP nguồn đã xác minh và manifest Stream7. Báo cáo JSON đầy đủ, gồm kết quả theo từng split, nằm trong `experiments/local-artifacts/ipn-hands-stream7/candidate/dataset_analysis/analysis.json`. Notebook có cell tái chạy toàn bộ phân tích là [notebooks/04_ipn_dataset_analysis.ipynb](../../notebooks/04_ipn_dataset_analysis.ipynb).
 
 ## Tóm tắt
 
@@ -99,32 +99,6 @@ Kết quả theo lớp giữ nguyên mã nguồn để tránh nhập nhằng v�
 
 Hai hình ví dụ dùng đoạn TRT trong video test 1CM42_30_R_#146, frame 3730–3754. Chỉ vẽ skeleton/đường đi landmark vì archive RGB không được đưa vào báo cáo. Khoảng trống trên quỹ đạo là frame MPHands thiếu hoặc mơ hồ; không nội suy.
 
-## Ánh xạ sang nhãn ứng dụng và giới hạn
+## Ánh xạ Stream7
 
-Mục tiêu ứng dụng vẫn là bốn hướng vuốt và lớp BACKGROUND. Theo ipn_hands.action_label, mapping trên dữ liệu đã phản chiếu của pipeline hiện tại là:
-
-| Mã nguồn | Nhãn ứng dụng |
-|---|---|
-| TUP / TDN | SWIPE_UP / SWIPE_DOWN |
-| TLT / TRT | SWIPE_LEFT / SWIPE_RIGHT |
-| NOG và P1F, P2F, C1F, C2F, OP2, 2C1, 2C2, ZIN, ZOT, GRB | BACKGROUND |
-
-Đây là gộp lớp phục vụ phạm vi lệnh của ứng dụng. Đặc biệt, TLT/TRT là Throw Left/Right trong taxonomy nguồn; việc gán vào SWIPE_LEFT/RIGHT là phép thích nghi nhãn, không khẳng định động tác nguồn đồng nghĩa với thao tác vuốt lòng bàn tay của người dùng. BACKGROUND vì thế gồm cả động tác có chủ ý ngoài phạm vi điều khiển, không chỉ tư thế đứng yên.
-
-Bài báo nghiên cứu nhận dạng 14 lớp cử chỉ và loại NOG khỏi thí nghiệm phân loại; giao thức dự án gộp thành bốn hướng cộng BACKGROUND, chọn cửa sổ 30×44 tại 20 Hz và giữ LSTM một tầng 64 nút. Bài báo dùng giao thức khác (64 frame, stride 32 và LSTM ba tầng 256 nút), nên các metric hoặc kiến trúc không thể so sánh trực tiếp. [Bài báo và giao thức gốc](https://doi.org/10.3390/app15116321)
-
-Phân tích này đối chiếu hai nguồn landmark đã phát hành; sai số không phải lỗi chuẩn tuyệt đối của MediaPipe và không đo chất lượng phân loại. Chỉ một tay hoạt động được chấm, mặc dù một số frame có hai tay. Landmark detector, cách gán handedness, ranh giới segment và mapping ứng dụng đều ảnh hưởng kết quả. Việc xác nhận nguyên nhân lệch checksum annotation còn phụ thuộc phản hồi của tác giả; đánh giá MediaPipe trên webcam và người mới là công việc nghiệm thu riêng.
-
-## Tái lập
-
-Từ thư mục gốc dự án, cài nhóm research và notebook. Lệnh `ipn-download --include-mphands` tải ba ZIP vào `data/raw/ipn_hands/` theo loại dữ liệu. Phân tích tự kiểm tra cả ba SHA-256 và CRC trước khi đọc.
-
-~~~powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[research,notebook]"
-.\run.bat --config configs/ipn_hands.json ipn-download --include-mphands
-.\.venv\Scripts\python.exe scripts/ipn_dataset_analysis.py
-.\.venv\Scripts\python.exe -m jupyter nbconvert --to notebook --execute notebooks/04_ipn_dataset_analysis.ipynb --output 04_ipn_dataset_analysis.executed.ipynb
-~~~
-
-Lệnh phân tích ghi JSON vào `experiments/ipn_hands/motion/dataset_analysis/` và cập nhật bốn hình PNG được dẫn trong báo cáo tại `docs/media/ipn_hands/`.
-
+Nguồn có 15 mã. Ứng dụng giữ bốn hướng Throw, ZIN và ZOT, gộp phần còn lại vào nền. [Bảng nhãn và quy trình tạo cửa sổ](DATA_PREPROCESSING.md) · [Phân tích cửa sổ Stream7](../evaluation/MODEL_EVALUATION.md)

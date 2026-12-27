@@ -50,12 +50,11 @@ class IPNProtocolTests(unittest.TestCase):
         self.assertEqual(ipn_hands.action_label(5, mirror=True), Gesture.SWIPE_UP)
         self.assertEqual(ipn_hands.action_label(14, mirror=True), Gesture.BACKGROUND)
 
-    def test_zoom_targets_are_opt_in_and_keep_their_labels_under_mirroring(self):
-        self.assertEqual(ipn_hands.action_label(12, mirror=True), Gesture.BACKGROUND)
+    def test_zoom_targets_keep_their_labels_under_mirroring(self):
         for mirror in (True, False):
-            self.assertEqual(ipn_hands.action_label(12, mirror=mirror, include_zoom=True).name, "ZOOM_IN")
-            self.assertEqual(ipn_hands.action_label(13, mirror=mirror, include_zoom=True).name, "ZOOM_OUT")
-            self.assertEqual(ipn_hands.ipn_display_names(mirror=mirror, include_zoom=True)[Gesture(5)],
+            self.assertEqual(ipn_hands.action_label(12, mirror=mirror).name, "ZOOM_IN")
+            self.assertEqual(ipn_hands.action_label(13, mirror=mirror).name, "ZOOM_OUT")
+            self.assertEqual(ipn_hands.ipn_display_names(mirror=mirror)[Gesture(5)],
                              "ZIN - Zoom in")
 
     def test_display_names_follow_ipn_annotation_and_camera_mirror(self):
@@ -65,6 +64,8 @@ class IPNProtocolTests(unittest.TestCase):
             Gesture.SWIPE_RIGHT: "TRT - Throw right",
             Gesture.SWIPE_UP: "TUP - Throw up",
             Gesture.SWIPE_DOWN: "TDN - Throw down",
+            Gesture.ZOOM_IN: "ZIN - Zoom in",
+            Gesture.ZOOM_OUT: "ZOT - Zoom out",
         }
         self.assertEqual(ipn_hands.ipn_display_names(mirror=True), expected)
         self.assertEqual(ipn_hands.ipn_display_names(mirror=False), {
@@ -77,10 +78,10 @@ class IPNProtocolTests(unittest.TestCase):
         config = load_config(Path(__file__).resolve().parents[1] / "configs/collection.json")
         sequence = np.tile(np.arange(50, dtype=np.float32)[:, None], (1, 44))
         sampled = ipn_hands.sample_window(sequence, end_frame=50, config=config)
-        self.assertEqual(sampled.shape, (30, 44))
-        self.assertAlmostEqual(float(sampled[0, 0]), 5.5)
+        self.assertEqual(sampled.shape, (20, 44))
+        self.assertAlmostEqual(float(sampled[0, 0]), 20.5)
         self.assertEqual(float(sampled[-1, 0]), 49.0)
-        sequence[15:20] = np.nan
+        sequence[30:35] = np.nan
         self.assertIsNone(ipn_hands.sample_window(sequence, end_frame=50, config=config))
         self.assertIsNone(ipn_hands.sample_window(sequence, end_frame=20, config=config))
 
@@ -106,10 +107,10 @@ class IPNCheckpointTests(unittest.TestCase):
         base = load_config(Path(__file__).resolve().parents[1] / "configs/collection.json")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "legacy.pt"
-            settings = {"feature_dim":44,"hidden_size":64,"num_layers":1,"num_classes":5}
+            settings = {"feature_dim":44,"hidden_size":32,"num_layers":1,"num_classes":7}
             torch.save({"model_state_dict":GestureLSTM(**settings).state_dict(),
                         "model_settings":settings,"class_names":list(CLASS_NAMES),
-                        "feature_version":"xy_palm_v1","sequence_length":30,
+                        "feature_version":"xy_palm_v1","sequence_length":20,
                         "sample_rate_hz":20,"mirror":True,"epoch":1}, path)
             config = replace(base, dataset_source="ipn_hands", checkpoint_path=path)
             with self.assertRaisesRegex(ValueError, "dataset_source"):
@@ -154,7 +155,7 @@ class IPNArtifactTests(unittest.TestCase):
         config = replace(config, processed_dir=root)
         manifest = {
             "protocol":ipn_hands.PROTOCOL_VERSION,
-            "feature_contract":{"feature_version":"xy_palm_v1","sequence_length":30,
+            "feature_contract":{"feature_version":"xy_palm_v1","sequence_length":20,
                                 "sample_rate_hz":20,"feature_dim":44,"mirror":True,
                                 "class_names":list(CLASS_NAMES)},
             "video_splits":{"scene_1_R_#1":"train","scene_2_R_#2":"test"},
@@ -183,8 +184,8 @@ class IPNArtifactTests(unittest.TestCase):
 class MotionPreprocessingTests(unittest.TestCase):
     def test_wrist_translation_does_not_change_motion_normalized_logits(self):
         torch.manual_seed(42)
-        model = GestureLSTM(44, 64, 1, 5, relative_wrist=True).eval()
-        sequence = torch.randn(2,30,44)
+        model = GestureLSTM(44, 32, 1, 7, relative_wrist=True).eval()
+        sequence = torch.randn(2,20,44)
         shifted = sequence.clone()
         shifted[:,:,42:] += torch.tensor([0.2,-0.1])
         with torch.inference_mode():
@@ -192,12 +193,12 @@ class MotionPreprocessingTests(unittest.TestCase):
 
     def test_reflection_changes_horizontal_labels_and_preserves_vertical_labels(self):
         from hand_tracking.training import reflect_training_data
-        x=np.zeros((5,30,44),dtype=np.float32)
+        x=np.zeros((7,20,44),dtype=np.float32)
         x[:,:,0]=0.3
         x[:,:,-2]=0.7
-        y=np.arange(5,dtype=np.int64)
+        y=np.arange(7,dtype=np.int64)
         transformed,labels=reflect_training_data(x,y)
-        np.testing.assert_array_equal(labels,[0,2,1,3,4])
+        np.testing.assert_array_equal(labels,[0,2,1,3,4,5,6])
         np.testing.assert_allclose(transformed[:,:,0],-0.3)
         np.testing.assert_allclose(transformed[:,:,-2],0.3)
         np.testing.assert_allclose(x[:,:,0],0.3)

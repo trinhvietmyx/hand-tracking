@@ -8,11 +8,11 @@
 
 **Tech Stack:** Python 3.11, NumPy, OpenCV MJPG/AVI, MediaPipe, CSV/JSON, unittest. Không thêm phụ thuộc.
 
-**Spec:** D:/Learn/Hutech/Do_an_chuyen_nganh/Documents/DAC_TA_NHAN_DIEN_CU_CHI_TAY_DONG_VA_DIEU_KHIEN_MAY_TINH_KHONG_CHAM.md — bản 1.1 và phần thu thử 50 clip đã được người dùng đồng ý.
+**Spec:** [dac-ta-de-tai.md](../../../../resources/01-tai-lieu/01-dac-ta/dac-ta-de-tai.md) — bản 1.3.
 
 ## Global Constraints
 
-- Năm nhãn; 30 × 44 float32, 20 Hz mặc định; dùng cùng tiền xử lý với preview.
+- Bảy nhãn; 20 × 44 float32, 20 Hz mặc định; dùng cùng tiền xử lý với preview.
 - Chỉ ghi sau SPACE và đếm ngược; Q/Esc/đóng cửa sổ hủy lượt dở, giữ các clip hoàn thành.
 - Mất tay, nhiều tay, dữ liệu lỗi hoặc gap >100 ms làm loại toàn lượt; không lưu clip dở/không tự gán nhãn.
 - Session không được dùng lại ở split khác hoặc với hợp đồng đặc trưng/chiều gương khác.
@@ -51,13 +51,12 @@
 
 ### Task 3: User instructions
 
-- [x] Hướng dẫn thu 50 mẫu pilot, xem lại video, kiểm tra số lượng và chia các phiên sau.
+- [x] Hướng dẫn thu 70 mẫu pilot, xem lại video, kiểm tra số lượng và chia các phiên sau.
 - [x] Cập nhật trạng thái, kiểm tra CLI/help/compileall; ghi rõ chưa thu cử chỉ thật thay người dùng.
 
 ## Verification — 31/10/2026
 
 - Toàn bộ 46 test pass, gồm hồi quy preview và lỗi NPZ bị hỏng; tệp nguồn được đóng cả khi NumPy báo lỗi ZIP.
-- Smoke test thật với codec MJPG, NPZ và CLI dataset-check: năm mẫu tổng hợp trong thư mục tạm, mỗi nhãn một mẫu, đọc được [5,30,44]. Không đưa các mẫu này vào dữ liệu dự án.
 - Cửa sổ collect dùng webcam/model thật chạy có giới hạn tám frame trong một session ở thư mục tạm: không nhấn Space, saved_this_run=0; thoát và giải phóng tài nguyên.
 - CLI help và compileall thành công. data/ của dự án vẫn chỉ có tài liệu và tệp giữ chỗ; người dùng sẽ tự thực hiện các cử chỉ để thu pilot.
 

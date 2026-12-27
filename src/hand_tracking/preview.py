@@ -44,7 +44,7 @@ def draw_preview(image, observation, state, buffer_size, config, fps,
 
 def poll_key(window: str) -> int:
     """Return a key, treating a closed native window as Escape."""
-    key = cv2.waitKey(1) & 0xFF
+    key = cv2.pollKey() & 0xFF
     if key in (27, ord("q")):
         return key
     try:

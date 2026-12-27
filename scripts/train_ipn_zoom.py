@@ -34,7 +34,7 @@ def main():
     if args.threads < 1:
         parser.error("--threads must be positive")
     config = load_config(args.config)
-    if not config.includes_zoom:
+    if config.dataset_source != "ipn_hands":
         parser.error("Select a seven-class IPN HandS configuration.")
     if config.checkpoint_path.parent != config.output_dir or config.output_dir.exists():
         parser.error("The candidate directory must be new and contain the checkpoint path.")

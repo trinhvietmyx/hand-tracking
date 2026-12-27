@@ -50,7 +50,7 @@ class PreviewTests(unittest.TestCase):
 
             def detect(self, image, timestamp_ms):
                 self.count += 1
-                if self.count == 31:
+                if self.count == 21:
                     return landmarks.HandObservation(None, 0, None, "no_hand")
                 points = np.tile([0.25, 0.5], (21, 1)).astype(np.float32)
                 points[[5, 9, 13, 17], 0] = 0.375
@@ -60,9 +60,9 @@ class PreviewTests(unittest.TestCase):
         with patch.object(app, "Camera", return_value=stream), patch.object(
             app, "HandTracker", return_value=tracker
         ):
-            summary = self.preview(load_config(CONFIG), headless=True, max_frames=35)
-        self.assertEqual(summary["frames"], 35)
-        self.assertEqual(summary["valid_hand_frames"], 34)
+            summary = self.preview(load_config(CONFIG), headless=True, max_frames=25)
+        self.assertEqual(summary["frames"], 25)
+        self.assertEqual(summary["valid_hand_frames"], 24)
         self.assertEqual(summary["sequences_ready"], 1)
         self.assertEqual(summary["buffer_size"], 4)
         self.assertFalse(summary["control_enabled"])
@@ -91,13 +91,19 @@ class PreviewTests(unittest.TestCase):
         self.assertTrue(stream.closed)
         self.assertTrue(tracker.closed)
 
+    def test_preview_polls_without_sleeping_and_preserves_quit_keys(self):
+        for key in (27, ord("q")):
+            with patch("cv2.pollKey", return_value=key), patch("cv2.waitKey") as wait:
+                self.assertEqual(app.poll_key("preview"), key)
+                wait.assert_not_called()
+
     def test_closed_native_window_property_error_is_a_normal_exit(self):
         image = np.zeros((480, 640, 3), dtype=np.uint8)
         stream = SimpleNamespace(read=lambda: camera.CameraFrame(0, image))
         tracker = SimpleNamespace(detect=lambda *_: landmarks.HandObservation(None, 0, None, "no_hand"))
         with patch.object(app, "Camera", return_value=nullcontext(stream)), patch.object(
             app, "HandTracker", return_value=nullcontext(tracker)
-        ), patch("cv2.namedWindow"), patch("cv2.imshow"), patch("cv2.waitKey", return_value=-1), patch(
+        ), patch("cv2.namedWindow"), patch("cv2.imshow"), patch("cv2.pollKey", return_value=-1), patch(
             "cv2.getWindowProperty", side_effect=cv2.error("Native window no longer exists")
         ), patch("cv2.destroyAllWindows"):
             try:

@@ -11,6 +11,8 @@ from .labels import Gesture
 class GestureLSTM(nn.Module):
     def __init__(self, feature_dim, hidden_size, num_layers, num_classes, relative_wrist=False):
         super().__init__()
+        if num_classes != len(Gesture):
+            raise ValueError("GestureLSTM requires seven output classes.")
         self.relative_wrist = relative_wrist
         self.lstm = nn.LSTM(
             input_size=feature_dim,

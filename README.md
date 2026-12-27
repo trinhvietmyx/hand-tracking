@@ -129,7 +129,7 @@ $logPath = "experiments/ipn_hands/realtime/p01_session01.jsonl"
 .\run.bat --config $ipnConfig run --evaluation-log $logPath
 ```
 
-Dùng tên tệp mới cho mỗi phiên. JSONL lưu dự đoán, trạng thái tracking và sự kiện điều khiển. [Nội dung log và quy trình thử](docs/evaluation/REALTIME_EVALUATION.md#ghi-telemetry-cho-buổi-thử)
+Dùng tên tệp mới cho mỗi phiên. JSONL lưu dự đoán, trạng thái tracking và sự kiện điều khiển. [Nội dung log và quy trình thử](docs/evaluation/REALTIME_EVALUATION.md#protocol-cần-chạy)
 
 </details>
 
@@ -137,7 +137,7 @@ Dùng tên tệp mới cho mỗi phiên. JSONL lưu dự đoán, trạng thái t
 
 ## Kiến trúc
 
-**Webcam → 21 điểm mốc → 44 đặc trưng mỗi khung → bộ đệm 20 Hz → LSTM và tín hiệu chuyển động → `GestureGate` → thao tác hệ điều hành.**
+![Từ webcam qua LSTM bảy lớp đến lệnh Windows](docs/media/pipeline.svg)
 
 Cấu hình webcam mặc định dùng cửa sổ **20 × 44**. `GestureGate` quyết định thời điểm xác nhận dựa trên dự đoán, tín hiệu chuyển động, độ ổn định và thời gian chờ giữa các lệnh.
 
@@ -163,30 +163,28 @@ Mô hình và dữ liệu chạy thực tế được giữ cục bộ. Xem [sơ
 
 <a name="ket-qua"></a>
 
-## Kết quả IPN HandS
+## Kết quả IPN HandS Stream7
 
-Nghiên cứu dùng dữ liệu từ **50 người**, chia theo người thành **30 train / 7 validation / 13 test**. Kết quả dưới đây thuộc thí nghiệm E4 **5 lớp** với LSTM một tầng, kích thước ẩn 32 và chuỗi **20 × 44**. [Phân tích dữ liệu](docs/data/DATASET_ANALYSIS.md) · [Kết quả của cấu hình 7 lớp](docs/research/CHECKPOINTS.md)
+Mô hình phân loại **7 lớp** gồm nền, bốn hướng vuốt và hai động tác mở hoặc chụm ngón. IPN HandS có 50 người, chia thành 30 người huấn luyện, 7 người xác thực và 13 người kiểm thử.
 
-> **0,6933 Macro-F1 validation** cho ứng viên và **0,5941** cho baseline hidden size 64, trung bình trên ba seed của E4. [Kết quả huấn luyện](docs/research/TRAINING_RESULTS.md)
+| Checkpoint seed 42, epoch 19 | Validation | Test |
+|---|---:|---:|
+| Số người | 7 | 13 |
+| Cửa sổ đủ điều kiện | 1.756/4.171 (42,10%) | 4.571/7.873 (58,06%) |
+| Dự đoán đúng | 1.622/1.756 | 4.153/4.571 |
+| Accuracy | 92,37% | 90,86% |
+| Macro-precision | 0,5402 | 0,4130 |
+| Macro-recall | 0,9462 | 0,8370 |
+| Macro-F1 | 0,6666 | **0,5240** |
 
-![Đường cong loss và Macro-F1 validation của ứng viên và baseline E4 qua ba seed](docs/media/ipn_hands/e4_learning_curves.png)
+**Ứng viên E5 α=0** đạt Macro-F1 validation trung bình 0,8455 qua ba seed. Checkpoint seed 2026, epoch 10 đạt Macro-F1 test 0,7230 so với 0,5240 của baseline. Webcam vẫn dùng baseline. [So sánh E5, E6 và E7](docs/research/STREAM7_E5_E7.md)
 
-- **Test IPN HandS.** Macro-F1 **0,5846** trên các cửa sổ có đủ landmark để chấm, với độ bao phủ **58,63%**. Tập test đã được xem trong các vòng phát triển trước. [Đánh giá mô hình](docs/evaluation/MODEL_EVALUATION.md)
-- **Webcam.** Ứng viên IPN còn chờ nghiệm thu với người tham gia mới. Báo cáo hiện có mô tả kết quả phát lại các clip validation. [Đánh giá theo thời gian](docs/evaluation/REALTIME_EVALUATION.md)
+[Replay validation](docs/evaluation/STREAM7_E5_SEQUENCE.md) trên 175 lượt cho F1 sự kiện 65,48% với baseline và 70,42% với E5 sau khi bổ sung nhận diện chuỗi. E5 đúng 100 lượt, gồm 13/28 lượt vuốt trái và 4/6 cặp Zoom đúng thứ tự. Có 7 lần nhầm nền so với 13 của baseline. Giữ baseline làm mặc định trong khi chờ thử webcam độc lập.
+
+Nền chiếm 4.351/4.571 cửa sổ test. Macro-F1 trung bình ba seed trên validation là 0,6376. Kết quả phân loại chưa thể hiện tỷ lệ phát lệnh đúng trên webcam. [Chỉ số từng lớp](docs/evaluation/MODEL_EVALUATION.md) · [Thử webcam](docs/evaluation/IPN7_WEBCAM_PILOT.md)
 
 <details>
-<summary><strong>Tái lập thí nghiệm E1–E4 và phát lại validation</strong></summary>
-
-```powershell
-.\run.bat --config configs/ipn_hands_stream7.json ipn-download --include-mphands
-.\.venv\Scripts\python.exe scripts/run_ipn_experiments.py --stage prepare
-.\.venv\Scripts\python.exe scripts/run_ipn_experiments.py --stage e1
-.\.venv\Scripts\python.exe scripts/run_ipn_experiments.py --stage e2
-.\.venv\Scripts\python.exe scripts/run_ipn_experiments.py --stage e3
-.\.venv\Scripts\python.exe scripts/run_ipn_experiments.py --stage e4
-```
-
-Ba ZIP nguồn được kiểm tra checksum trước khi tạo các split NPZ. E1 so sánh nguồn điểm mốc và biểu diễn chuyển động. E2 khảo sát số tầng LSTM. E3 khảo sát kích thước ẩn và độ dài chuỗi. E4 đối chiếu ứng viên và baseline trên validation qua ba seed. [Hướng dẫn dữ liệu](docs/data/DATASET_GUIDE.md) · [Kế hoạch E1–E4](docs/research/EXPERIMENT_PLAN.md)
+<summary>Kiểm tra dữ liệu và phát lại validation Stream7</summary>
 
 ```powershell
 $ipnConfig = "configs/ipn_hands_stream7.json"

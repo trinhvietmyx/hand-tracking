@@ -40,13 +40,13 @@ class ClipAttemptTests(unittest.TestCase):
         first = frame_at(3000)
         self.assertIsNone(attempt.push(first, one_hand()))
         first.image[:] = 255
-        for index in range(1, 29):
+        for index in range(1, 19):
             self.assertIsNone(attempt.push(frame_at(3000 + index * 50), one_hand()))
-        clip = attempt.push(frame_at(4450), one_hand())
-        self.assertEqual(clip.features.shape, (30, 44))
-        self.assertEqual(len(clip.frames), 30)
+        clip = attempt.push(frame_at(3950), one_hand())
+        self.assertEqual(clip.features.shape, (20, 44))
+        self.assertEqual(len(clip.frames), 20)
         self.assertEqual(int(clip.frames[0].max()), 0)
-        np.testing.assert_allclose(clip.frame_timestamps_ms, np.arange(30) * 50)
+        np.testing.assert_allclose(clip.frame_timestamps_ms, np.arange(20) * 50)
 
     def test_missing_hand_or_long_gap_rejects_the_whole_attempt(self):
         for timestamp, observation in ((50, HandObservation(None, 0, None, "no_hand")),
@@ -59,11 +59,11 @@ class ClipAttemptTests(unittest.TestCase):
 
     def test_irregular_camera_frames_preserve_real_and_grid_times(self):
         attempt = collection.ClipAttempt(self.config)
-        for timestamp in range(0, 1441, 80):
+        for timestamp in range(0, 881, 80):
             self.assertIsNone(attempt.push(frame_at(timestamp), one_hand()))
-        clip = attempt.push(frame_at(1530), one_hand())
-        self.assertEqual(clip.frame_timestamps_ms[-1], 1530)
-        np.testing.assert_allclose(clip.sample_timestamps_ms, np.arange(30) * 50 + 50)
+        clip = attempt.push(frame_at(970), one_hand())
+        self.assertEqual(clip.frame_timestamps_ms[-1], 970)
+        np.testing.assert_allclose(clip.sample_timestamps_ms, np.arange(20) * 50)
 
 
 class CollectionTests(unittest.TestCase):
@@ -99,7 +99,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(summary["saved_this_run"], 1)
         self.assertTrue(summary["completed"])
         X, y, _ = dataset.load_split(self.config, "train")
-        self.assertEqual(X.shape, (1, 30, 44))
+        self.assertEqual(X.shape, (1, 20, 44))
         self.assertEqual(y.tolist(), [0])
 
     def test_countdown_frames_are_not_saved_as_a_clip(self):

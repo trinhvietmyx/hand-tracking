@@ -122,7 +122,47 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         last_frame = [row for row in rows if row["event"] == "frame"][-1]
         self.assertEqual(last_frame["buffer_size"], 8)
         self.assertEqual(last_frame["finger_motion"], "ZOOM_IN")
+        self.assertIsNone(last_frame["sequence_motion"])
         self.assertFalse(any(row["event"] == "action_dispatched" for row in rows))
+
+    def test_sequence_motion_logs_stroke_on_frame_and_confirmation_events(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7_e5.json")
+        config = replace(config, finger_volume_stream=False, throw_motion_assist=False)
+
+        def make_pose(gap=0.2, wrist=0.6, reach=(0.0, -0.8)):
+            v = np.zeros(44, dtype=np.float32)
+            v[42] = wrist
+            v[8] = -1.0
+            for i in (16, 24, 32, 40):
+                v[i] = gap - 1.0
+                v[i - 6:i - 4] = v[i:i + 2] - reach
+            return v
+
+        vectors = [make_pose() for _ in range(4)] + [make_pose(wrist=0.45, reach=(-1.2, 0.0)) for _ in range(2)]
+        image = np.zeros((480, 640, 3), dtype=np.uint8)
+        observation = SimpleNamespace(reason=None, landmarks_xy=np.zeros((21, 2), dtype=np.float32))
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch("hand_tracking.app.Camera") as camera,
+            patch("hand_tracking.app.HandTracker") as tracker,
+            patch("hand_tracking.app.extract_features", side_effect=vectors),
+            patch.object(gesture_model, "load_gesture_model", return_value=(object(), 10)),
+            patch.object(gesture_model, "predict_gesture") as predict,
+        ):
+            camera.return_value.__enter__.return_value.read.side_effect = [
+                CameraFrame(index * 40, image) for index in range(len(vectors))
+            ]
+            tracker.return_value.__enter__.return_value.detect.return_value = observation
+            path = Path(temporary) / "sequence-stream.jsonl"
+            run_preview(config, headless=True, max_frames=len(vectors), predict=True, evaluation_log=path)
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            predict.assert_not_called()
+
+        confirmed = [row for row in rows if row["event"] == "gesture_confirmed"]
+        self.assertEqual([(row["gesture"], row["source"], row["timestamp_ms"]) for row in confirmed],
+                         [("SWIPE_LEFT", "sequence_motion", 200)])
+        last_frame = [row for row in rows if row["event"] == "frame"][-1]
+        self.assertEqual(last_frame["sequence_motion"], "SWIPE_LEFT")
 
     def test_startup_and_f8_confirm_before_twenty_samples_from_fresh_motion(self):
         config = load_config(Path(__file__).resolve().parents[1] / "configs" / "ipn_hands_stream7.json")
@@ -195,6 +235,33 @@ class RuntimePreviewEvaluationTests(unittest.TestCase):
         self.assertEqual(result["buffer_size"], 20)
         self.assertEqual(result["sequences_ready"], 1)
         predict.assert_called_once()
+
+    def test_stream7_bridges_only_one_ambiguous_frame_with_continuous_hand(self):
+        config = replace(load_config(STREAM_CONFIG), finger_volume_stream=False)
+        image = np.zeros((480, 640, 3), dtype=np.uint8)
+        hand = SimpleNamespace(reason=None, landmarks_xy=np.ones((21, 2)), handedness="Right")
+        ambiguous = SimpleNamespace(reason="multiple_hands", landmarks_xy=None, handedness=None)
+        for count, gap, dx, side, expected in (
+            (1, 109, 0.03, "Right", 1), (2, 109, 0.03, "Right", 0),
+            (1, 111, 0.03, "Right", 0), (1, 109, 0.3, "Right", 0),
+            (1, 109, 0.03, "Left", 0),
+        ):
+            times = [*range(0, 650, 50), *[640, 680][:count], 600 + gap]
+            last = SimpleNamespace(reason=None, landmarks_xy=hand.landmarks_xy, handedness=side)
+            with (
+                self.subTest(count=count, gap=gap, dx=dx, side=side),
+                patch("hand_tracking.app.Camera") as camera,
+                patch("hand_tracking.app.HandTracker") as tracker,
+                patch("hand_tracking.app.extract_features",
+                      side_effect=[np.zeros(44)] * 13 + [np.r_[np.zeros(42), dx, 0]]),
+                patch.object(gesture_model, "load_gesture_model", return_value=(object(), 19)),
+                patch.object(gesture_model, "predict_gesture", return_value=(Gesture.BACKGROUND, 0.999)) as predict,
+            ):
+                camera.return_value.__enter__.return_value.read.side_effect = [CameraFrame(t, image) for t in times]
+                tracker.return_value.__enter__.return_value.detect.side_effect = [hand] * 13 + [ambiguous] * count + [last]
+                result = run_preview(config, headless=True, max_frames=len(times), predict=True)
+                self.assertEqual(result["sequences_ready"], expected)
+                self.assertEqual(predict.call_count, expected)
 
     def test_model_load_failure_is_written_as_failed_evaluation_session(self):
         config = load_config(STREAM_CONFIG)

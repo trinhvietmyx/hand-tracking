@@ -1,10 +1,15 @@
-# Checkpoint
+# Checkpoint Stream7
+
+**Ứng viên E5 α=0** đạt Macro-F1 validation trung bình 0,8455 qua ba seed. Checkpoint seed 2026, epoch 10 đạt Macro-F1 test 0,7230 so với 0,5240 của baseline. Webcam vẫn dùng baseline. [Báo cáo E5–E7](../research/STREAM7_E5_E7.md)
+
+[Replay validation](../evaluation/STREAM7_E5_SEQUENCE.md) trên 175 lượt cho F1 sự kiện 65,48% với baseline và 70,42% với E5 sau khi bổ sung nhận diện chuỗi. E5 đúng 100 lượt, gồm 13/28 lượt vuốt trái và 4/6 cặp Zoom đúng thứ tự. Có 7 lần nhầm nền so với 13 của baseline. Giữ baseline làm mặc định trong khi chờ thử webcam độc lập.
+
+## Mô hình mặc định
+
+**Bản mặc định** dùng seed 42, epoch 19 và bật theo dõi ngón tay trực tiếp. [Bảng kết quả validation](TRAINING_RESULTS.md) · [Cấu hình đang dùng](../../configs/ipn_hands_stream7.json). Các bảng phát lại bên dưới mô tả từng lần thử, có thể khác với bộ điều khiển đang chạy.
 
 - Mô hình chạy chính dùng `configs/ipn_hands_stream7.json`. Cấu hình thu clip tự ghi nằm ở `configs/collection.json`.
-- `data/models/checkpoints/ipn_hands/baseline/gesture_lstm.pt` lưu baseline GT. `data/models/checkpoints/ipn_hands/motion/gesture_lstm.pt` lưu biến thể cổ tay tương đối và phản chiếu train.
-- Lịch sử và metadata của các lượt E1–E4 nằm trong `experiments/ipn_hands/runs/`.
-
-Thu clip với `collection.json` chỉ cần mô hình MediaPipe. Để suy luận với dữ liệu tự thu hoặc với `ipn_hands_mphands.json`, cần huấn luyện hoặc khôi phục checkpoint riêng tại `checkpoint_path` của từng preset. Cả hai checkpoint này đều không cần cho menu Stream7.
+- Checkpoint Stream7 nằm tại `experiments/local-artifacts/ipn-hands-stream7/candidate/model.pt`.
 
 Mỗi checkpoint chứa cấu hình mô hình và hợp đồng đặc trưng. Checkpoint IPN còn chứa fingerprint manifest. Mỗi cấu hình trong `configs/` chỉ định checkpoint cho một luồng demo hoặc nghiên cứu. [Cấu trúc dự án](../PROJECT_STRUCTURE.md)
 
@@ -18,7 +23,7 @@ Trên 1.756 cửa sổ validation, Zoom in có precision/recall **45,0% / 93,1%*
 
 ## Ứng viên xác nhận nhanh 7 lớp
 
-Mục **1** ở menu chính chạy [ipn_hands_stream7.json](../../configs/ipn_hands_stream7.json) với Control OFF khi khởi động. Ứng viên giữ LSTM một tầng, 32 đơn vị ẩn, 20 khung hình và đủ bảy nhãn. Tập train tăng từ 9.099 lên **11.218** cửa sổ nhờ lấy thêm các mốc cách nhau 100 ms trong nửa cuối mỗi cử chỉ. Validation giữ nguyên 1.756 cửa sổ. Ba seed 42, 123 và 2026 đạt Macro-F1 validation lần lượt **0,6666**, **0,6142** và **0,6320**. Checkpoint seed 42, epoch 19 nằm tại `experiments/local-artifacts/ipn-hands-stream7/candidate/model.pt`. Tập test chưa được chấm.
+Mục **1** ở menu chính chạy [ipn_hands_stream7.json](../../configs/ipn_hands_stream7.json) với Control OFF khi khởi động. Ứng viên giữ LSTM một tầng, 32 đơn vị ẩn, 20 khung hình và đủ bảy nhãn. Tập train tăng từ 9.099 lên **11.218** cửa sổ nhờ lấy thêm các mốc cách nhau 100 ms trong nửa cuối mỗi cử chỉ. Validation giữ nguyên 1.756 cửa sổ. Ba seed 42, 123 và 2026 đạt Macro-F1 validation lần lượt **0,6666**, **0,6142** và **0,6320**. Checkpoint seed 42, epoch 19 nằm tại `experiments/local-artifacts/ipn-hands-stream7/candidate/model.pt`. Sau khi chọn checkpoint, [đánh giá test](../evaluation/MODEL_EVALUATION.md) đạt Macro-F1 0,5240 trên 4.571 cửa sổ của 13 người.
 
 Khi mất dấu tay tối đa 100 ms, ứng viên giữ đệm và chỉ nội suy sau khi thấy tay trở lại. Bộ lọc dùng ngưỡng xác suất 0,99, thời gian ổn định 100 ms, tối thiểu 3 dự đoán, cooldown 750 ms và chờ nền 300 ms. Bản xác nhận nhanh cho phép dùng ngưỡng 0,97 riêng với Zoom in khi độ mở ròng của nhóm ngón đạt ít nhất 65% tổng biến thiên khoảng cách ngón và biên độ cổ tay tối đa bằng 15% cạnh dài khung hình. Ngưỡng riêng này giúp cứu các lượt mô hình đã chọn Zoom in nhưng có xác suất thấp hơn 0,99. Ở cả hai ngưỡng, khoảng cách giữa ngón cái và đầu ngón trỏ, ngón giữa vẫn phải tăng ít nhất 0,25 lần chiều dài lòng bàn tay.
 

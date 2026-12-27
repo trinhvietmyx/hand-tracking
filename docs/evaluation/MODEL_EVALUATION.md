@@ -1,103 +1,97 @@
-# Model Evaluation — IPN HandS
+# Đánh giá phân loại Stream7
 
-Các số liệu bên dưới thuộc đợt thử ứng viên IPN HandS 5 lớp. Phiên webcam hiện hành dùng cấu hình 7 lớp. [Hướng dẫn thử webcam](IPN7_WEBCAM_PILOT.md)
+**Ứng viên E5 α=0** đạt Macro-F1 validation trung bình 0,8455 qua ba seed. Checkpoint seed 2026, epoch 10 đạt Macro-F1 test 0,7230 so với 0,5240 của baseline. Webcam vẫn dùng baseline. [Báo cáo E5–E7](../research/STREAM7_E5_E7.md)
 
-## Giao thức chọn
+[Replay validation](../evaluation/STREAM7_E5_SEQUENCE.md) trên 175 lượt cho F1 sự kiện 65,48% với baseline và 70,42% với E5 sau khi bổ sung nhận diện chuỗi. E5 đúng 100 lượt, gồm 13/28 lượt vuốt trái và 4/6 cặp Zoom đúng thứ tự. Có 7 lần nhầm nền so với 13 của baseline. Giữ baseline làm mặc định trong khi chờ thử webcam độc lập.
 
-Candidate được chọn bằng validation, theo quy tắc one-standard-error đã ghi trong [EXPERIMENT_PLAN.md](../research/EXPERIMENT_PLAN.md). E4 so sánh LSTM một tầng hidden 32 với baseline hidden 64, cùng nguồn huấn luyện/đánh giá MediaPipe Hands, biểu diễn absolute, 20 frame và ba seed. Split theo người gồm 30 train, 7 validation và 13 test. Test không tham gia lựa chọn.
+## Mô hình mặc định
 
-## Validation: E4
+| Checkpoint seed 42, epoch 19 | Validation | Test |
+|---|---:|---:|
+| Số người | 7 | 13 |
+| Cửa sổ đủ điều kiện | 1.756/4.171 (42,10%) | 4.571/7.873 (58,06%) |
+| Dự đoán đúng | 1.622/1.756 | 4.153/4.571 |
+| Accuracy | 92,37% | 90,86% |
+| Macro-precision | 0,5402 | 0,4130 |
+| Macro-recall | 0,9462 | 0,8370 |
+| Macro-F1 | 0,6666 | **0,5240** |
 
-Mỗi seed có 1.817 cửa sổ chấm được trên cùng 7 người; đây là 43,16% trong 4.210 cửa sổ ứng viên do landmark thiếu hoặc ngữ cảnh quá ngắn. Các điểm Macro-F1 theo seed:
+## Kết quả test
 
-| Model | Seed 42 | Seed 123 | Seed 2026 | Mean ± SD | SE | One-SE |
-|---|---:|---:|---:|---:|---:|---|
-| Candidate 1×32 | 0,6760 | 0,7603 | 0,6436 | **0,6933 ± 0,0492** | 0,0348 | Đạt |
-| Baseline 1×64 | 0,5902 | 0,5795 | 0,6126 | 0,5941 ± 0,0138 | 0,0098 | Không đạt |
+Kiểm tra manifest xác nhận ba nhóm 30/7/13 người không giao nhau. Checkpoint chọn trên validation được giữ nguyên khi chấm test. Tập test IPN từng được xem trong các nghiên cứu trước. Kết quả mô tả hiệu năng trên tập này, chưa đo khả năng phát lệnh trên webcam.
 
-Ngưỡng one-SE là 0,6585, nên candidate là cấu hình duy nhất đủ điều kiện. Candidate có 10.149 tham số (44.869 byte checkpoint); baseline có 28.485 tham số (118.213 byte). Model-only CPU p50/p95 trung bình là 0,249/0,609 ms cho candidate và 0,299/0,631 ms cho baseline. Đây không phải độ trễ toàn pipeline.
+Trong 7.873 cửa sổ ứng viên, 3.229 thiếu điểm mốc hoặc ngữ cảnh và 73 bị loại do hướng khác. Chỉ số phân loại tính trên 4.571 cửa sổ còn lại.
 
-### Candidate: trung bình chỉ số từng lớp qua ba seed validation
+| ID | Nhãn | Số mẫu | Precision | Recall | F1 |
+|---:|---|---:|---:|---:|---:|
+| 0 | BACKGROUND | 4351 | 0,9952 | 0,9145 | 0,9532 |
+| 1 | SWIPE_LEFT | 30 | 0,2320 | 0,9667 | 0,3742 |
+| 2 | SWIPE_RIGHT | 24 | 0,3810 | 1,0000 | 0,5517 |
+| 3 | SWIPE_UP | 39 | 0,2963 | 0,8205 | 0,4354 |
+| 4 | SWIPE_DOWN | 36 | 0,3500 | 0,7778 | 0,4828 |
+| 5 | ZOOM_IN | 51 | 0,2455 | 0,5294 | 0,3354 |
+| 6 | ZOOM_OUT | 40 | 0,3908 | 0,8500 | 0,5354 |
 
-| Lớp | Precision | Recall | F1 |
-|---|---:|---:|---:|
-| BACKGROUND | 0,9996 | 0,9471 | 0,9726 |
-| SWIPE_LEFT | 0,6011 | 1,0000 | 0,7505 |
-| SWIPE_RIGHT | 0,6550 | 1,0000 | 0,7862 |
-| SWIPE_UP | 0,2453 | 0,9556 | 0,3840 |
-| SWIPE_DOWN | 0,4157 | 1,0000 | 0,5732 |
+### Ma trận nhầm lẫn trên test
 
-Kết quả giữa người không đồng đều. Macro-F1 trung bình theo seed cho từng người validation: 1CM42_18 0,7915; 1CM42_32 0,8416; 1CM42_7 0,3129; 1CV12_6 0,7442; 1CV12_8 0,8911; 4CM11_14 0,4080; 4CM11_15 0,6347. Mỗi người có số mẫu khác nhau (63–418); xem run reports để phân tích cùng support và lớp.
+Hàng là nhãn thật, cột là nhãn dự đoán. ID theo bảng trên.
 
-### Diễn biến train và validation ở E4
+| ID | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 3979 | 96 | 31 | 76 | 50 | 83 | 36 |
+| 1 | 1 | 29 | 0 | 0 | 0 | 0 | 0 |
+| 2 | 0 | 0 | 24 | 0 | 0 | 0 | 0 |
+| 3 | 2 | 0 | 3 | 32 | 2 | 0 | 0 |
+| 4 | 8 | 0 | 0 | 0 | 28 | 0 | 0 |
+| 5 | 2 | 0 | 5 | 0 | 0 | 27 | 17 |
+| 6 | 6 | 0 | 0 | 0 | 0 | 0 | 34 |
 
-Trong cả sáu run E4, từ epoch có validation loss thấp nhất đến epoch cuối, train loss giảm trong khi validation loss tăng. Với seed 123 của candidate, train loss giảm từ 0,1350 xuống 0,1052, validation loss tăng từ 0,0572 lên 0,0689 và Macro-F1 giảm từ 0,7603 xuống 0,7017. Đây là dấu hiệu overfitting muộn theo loss. Macro-F1 biến động theo seed. Chẳng hạn, với seed 42 của candidate, Macro-F1 tăng từ 0,6760 ở epoch 28 lên 0,7982 ở epoch 30 dù validation loss tăng từ 0,0582 lên 0,0689. Các checkpoint vẫn theo quy tắc chọn bằng validation loss đã đăng ký.
+### Phân tích lỗi
 
-Validation loss thấp nhất của từng run đều cải thiện so với epoch đầu, và baseline 1×64 có Macro-F1 validation thấp hơn candidate 1×32. Kết quả hiện tại chưa đủ để quy lỗi bỏ sót sự kiện cho underfitting hoặc dung lượng LSTM. Coverage cửa sổ, cách chọn cửa sổ lúc huấn luyện và các điều kiện xác nhận liên tiếp đều ảnh hưởng đến phép đo sự kiện. [Learning curves E4 và giao thức](../research/TRAINING_RESULTS.md)
+- Nền chiếm 4.351/4.571 cửa sổ (95,19%). Nếu luôn chọn nền, accuracy sẽ đạt 95,19% nhưng bỏ sót toàn bộ cử chỉ. Vì vậy cần xem Macro-F1 cùng với accuracy.
+- Mô hình nhận đúng nhãn của 174/220 cửa sổ cử chỉ. Trong 418 lỗi có 372 lần nhận nền thành cử chỉ, 19 lần nhận cử chỉ thành nền và 27 lần nhầm giữa các cử chỉ. Đây là dự đoán trước bộ xác nhận lệnh.
+- ZOOM_IN có F1 thấp nhất (0,3354). Trong 51 cửa sổ mở ngón, 17 bị nhận thành chụm ngón. SWIPE_LEFT có recall 0,9667 nhưng precision chỉ 0,2320 vì 96 cửa sổ nền bị nhận là vuốt trái.
 
-### Baseline luôn BACKGROUND
+### Tái lập
 
-Trên cùng 1.817 cửa sổ validation có landmark hợp lệ (support BG/action lần lượt 1.758/59), classifier luôn dự đoán BACKGROUND đạt accuracy **0,9675**, nhưng balanced accuracy **0,2000** và Macro-F1 **0,1967**. Vì vậy accuracy cao có thể xuất hiện mà không phát hiện được gesture. LSTM baseline E4 1×64 đạt Macro-F1 validation trung bình 0,5941; candidate 1×32 đạt 0,6933.
+```powershell
+.\run.bat --config configs/ipn_hands_stream7.json dataset-check --split test
+.\run.bat --config configs/ipn_hands_stream7.json evaluate --split test
+```
 
-### Causal gate replay trên clip validation
+Báo cáo cục bộ nằm tại `experiments/local-artifacts/ipn-hands-stream7/candidate/evaluation.json`. Đã kiểm tra SHA-256 checkpoint trùng bản validation và SHA-256 manifest trùng hồ sơ huấn luyện.
 
-Để kiểm tra lớp điều khiển offline, 28 video của 7 validation subject được phát lại theo timeline MPHands 30 FPS qua cùng `frame_features`, `SequenceBuffer` 20 Hz, candidate checkpoint và `GestureGate`. Replay tạo 22.911 chuỗi causal hợp lệ trên 111.692 frame nguồn; chỉ annotation/timeline validation được dùng cho metric. Đây là phát lại clip công bố, không chạy detector MediaPipe trực tiếp, webcam, OS command hay điều kiện người dùng mới. Một gesture được ghép với confirmation đúng hướng từ onset đến tối đa 500 ms sau end; công thức và từng người nằm trong report JSON cục bộ.
+## Kết quả validation
 
-| Threshold | Event recall | False activation / background minute | p95 end-to-end theo timeline, các event đã detect (ms) |
-|---:|---:|---:|---:|
-| 0,80 | 21,43% (24/112) | 0,629 | 385 |
-| 0,85 | 21,43% (24/112) | 0,513 | 385 |
-| 0,90 | 19,64% (22/112) | 0,447 | 298 |
-| 0,95 | 19,64% (22/112) | 0,314 | 298 |
-| **0,98** | **18,75% (21/112)** | **0,232** | **300** |
 
-One-SE subject-level chọn threshold **0,98** trong vùng recall cho phép vì có ít background activation nhất. Tuy vậy, không threshold nào đạt mục tiêu roadmap ≤0,1 false activation/phút (≤1/10 phút) hoặc event recall đề xuất ≥90%. Ở 0,98, recall LEFT/RIGHT/UP/DOWN lần lượt 17,86% / 14,29% / 32,14% / 10,71%; 91/112 gesture bị bỏ sót. p95 chỉ tính 21 event đã phát hiện trên timeline clip, không phải latency webcam.
+Checkpoint seed 42, epoch 19 dự đoán đúng **1.622/1.756 cửa sổ** (92,37%). **Macro-F1 đạt 0,6666**. Lớp nền chiếm 1.651 cửa sổ. Vì vậy cần đọc F1 từng lớp cùng với độ chính xác chung.
 
-Đợt thử có giám sát đã dùng threshold 0,98 trong preset cũ `configs/ipn_hands_candidate.json` với Control OFF. Ứng viên 5 lớp chưa đạt tiêu chí triển khai ở ngưỡng đã chọn.
+Trong 4.171 cửa sổ ứng viên, 1.756 đủ điều kiện chấm (42,10%). Có 2.331 cửa sổ thiếu dấu tay hoặc thiếu ngữ cảnh và 84 cửa sổ bị loại do hướng khác. Các tỷ lệ dưới đây chỉ áp dụng cho phần được chấm.
 
-## Test: báo cáo mô tả một lần, không độc lập
+| ID | Nhãn | Số mẫu | Precision | Recall | F1 |
+|---:|---|---:|---:|---:|---:|
+| 0 | BACKGROUND | 1651 | 1,0000 | 0,9237 | 0,9603 |
+| 1 | SWIPE_LEFT | 13 | 0,4333 | 1,0000 | 0,6047 |
+| 2 | SWIPE_RIGHT | 17 | 0,6296 | 1,0000 | 0,7727 |
+| 3 | SWIPE_UP | 15 | 0,3750 | 1,0000 | 0,5455 |
+| 4 | SWIPE_DOWN | 14 | 0,5833 | 1,0000 | 0,7368 |
+| 5 | ZOOM_IN | 29 | 0,2895 | 0,7586 | 0,4190 |
+| 6 | ZOOM_OUT | 17 | 0,4706 | 0,9412 | 0,6275 |
 
-Sau khi khóa candidate và cấu hình, seed 42 được chấm một lần trên test. Báo cáo đánh dấu `descriptive_only=true`, `test_already_viewed_in_prior_project_runs=true`; test IPN đã được xem trong các lượt phát triển trước. Kết quả sau không dùng để đổi checkpoint, threshold hay cấu hình và không được coi là xác nhận độc lập.
+### Ma trận nhầm lẫn trên validation
 
-| Metric | Kết quả |
-|---|---:|
-| Cửa sổ ứng viên | 7.963 |
-| Cửa sổ có landmark hợp lệ/chấm được | 4.669 (58,63%) |
-| Accuracy | 0,9323 |
-| Macro precision | 0,4741 |
-| Macro recall / balanced accuracy | 0,9583 |
-| Macro-F1 | **0,5846** |
+Hàng là nhãn thật, cột là nhãn dự đoán. ID theo bảng trên.
 
-### Theo lớp trên test
+| ID | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 1525 | 17 | 10 | 25 | 10 | 53 | 11 |
+| 1 | 0 | 13 | 0 | 0 | 0 | 0 | 0 |
+| 2 | 0 | 0 | 17 | 0 | 0 | 0 | 0 |
+| 3 | 0 | 0 | 0 | 15 | 0 | 0 | 0 |
+| 4 | 0 | 0 | 0 | 0 | 14 | 0 | 0 |
+| 5 | 0 | 0 | 0 | 0 | 0 | 22 | 7 |
+| 6 | 0 | 0 | 0 | 0 | 0 | 1 | 16 |
 
-| Lớp | Support | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|
-| BACKGROUND | 4.540 | 0,9991 | 0,9315 | 0,9641 |
-| SWIPE_LEFT | 30 | 0,2843 | 0,9667 | 0,4394 |
-| SWIPE_RIGHT | 24 | 0,3380 | 1,0000 | 0,5053 |
-| SWIPE_UP | 39 | 0,1823 | 0,9487 | 0,3058 |
-| SWIPE_DOWN | 36 | 0,5667 | 0,9444 | 0,7083 |
+Nguồn cục bộ là `experiments/local-artifacts/ipn-hands-stream7/candidate/validation.json`. SHA-256 của checkpoint đã đối chiếu với báo cáo là `b9d61f2705e12490cc2a0042d9a90cd6e7846ad238189312524393555f8366a8`.
 
-Ma trận nhầm lẫn (hàng là nhãn thật, cột là dự đoán; thứ tự lớp BACKGROUND, LEFT, RIGHT, UP, DOWN):
-
-| | BG | LEFT | RIGHT | UP | DOWN |
-|---|---:|---:|---:|---:|---:|
-| BG | 4.229 | 73 | 46 | 166 | 26 |
-| LEFT | 1 | 29 | 0 | 0 | 0 |
-| RIGHT | 0 | 0 | 24 | 0 | 0 |
-| UP | 1 | 0 | 1 | 37 | 0 |
-| DOWN | 2 | 0 | 0 | 0 | 34 |
-
-Có **311 cửa sổ thật là BACKGROUND** bị dự đoán thành một hướng. Đây là false-positive ở cấp cửa sổ offline, không phải 311 lệnh máy tính: bộ lọc ổn định/cooldown và timeline sự kiện không được mô phỏng trong metric này. Precision thấp của các hướng, đặc biệt UP, cần được xử lý bằng validation và đánh giá event-level trước khi bật điều khiển.
-
-## Diễn giải và giới hạn
-
-- Accuracy cao do BACKGROUND chiếm 97,2% cửa sổ được chấm; Macro-F1/precision và coverage cho thấy bức tranh khác. Không dùng accuracy riêng lẻ.
-- Coverage phụ thuộc cách tạo candidate windows và source landmark; coverage test 58,63% không so trực tiếp với validation 43,16% vì tập candidate khác nhau.
-- IPN HandS là benchmark clip có nhãn/rìa đoạn. Webcam tạo chuỗi causal trượt và chịu mất tracking, ánh sáng, góc, khoảng cách và khác biệt người dùng.
-- Cử chỉ nguồn được ánh xạ sang lớp ứng dụng không đồng nghĩa chuyển động đó giống hệt gesture điều khiển. Không có kết quả real-time độc lập ở thời điểm báo cáo.
-- Kết quả test chỉ dùng để mô tả mô hình ở ngưỡng đã khóa trên validation.
-
-Artifacts đầy đủ, theo từng seed và hash, nằm cục bộ trong `experiments/ipn_hands/runs/E4/`. Report test đã khóa tại `experiments/ipn_hands/candidate/final_test_report.json`; SHA-256 `d1975a13ac7f1cc38fe27e729bd76b62a4462c6a2efa70527c0238748ba36952`.
-
-Report causal replay validation-only, bao gồm threshold sweep, subject metrics và hash nguồn/checkpoint/manifest, nằm tại `experiments/ipn_hands/runs/runtime_validation_20261126_v2.json`. Report xác nhận không nạp test arrays, không dùng test labels cho metric/selection; manifest reader vẫn xác minh metadata của mọi split.
+[Chọn checkpoint](../research/TRAINING_RESULTS.md) · [Thử webcam](REALTIME_EVALUATION.md)
